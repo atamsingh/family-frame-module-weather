@@ -1,12 +1,13 @@
 // Run with: node --test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { example, reader, summarize } from "./views.js";
+import { example, outlook, reader, summarize } from "./views.js";
 
 test("numbers in both kinds of units", () => {
   const [metric, us] = [reader("metric"), reader("us")];
   assert.deepEqual([metric.temp(-0.4), metric.temp(21.5), us.temp(0), us.temp(-40)], ["0°", "22°", "32°", "−40°"]);
   assert.deepEqual([metric.speed(41), us.speed(41)], ["41 km/h", "25 mph"]);
+  assert.deepEqual([metric.speeds(18, 38), us.speeds(18, 38), metric.speeds(18, 18.4), metric.speeds(18, 12), metric.speeds(18, null), us.speeds(18, 18.6)], ["18\u201338 km/h", "11\u201324 mph", "18 km/h", "18 km/h", "18 km/h", "11\u201312 mph"]);
   assert.deepEqual([metric.amount({ snow: 4.2, rain: 3 }), us.amount({ snow: 4.2, rain: 0 }), metric.amount({ snow: 0, rain: 7.6 }), us.amount({ snow: 0, rain: 7.6 }), metric.amount({ snow: 0.4, rain: 0.9 })], ["4 cm", "2 in", "8 mm", "0.3 in", ""]);
 });
 
@@ -29,4 +30,50 @@ test("the summary says when it starts, when it stops and how much, and agrees wi
   assert.equal(make(dry, from(16), { ...snowy, snow: 0.2 }), "Snow likely from 2 AM tomorrow, about 4 cm.");
   assert.equal(make({ icon: "rain", condition: "Rain" }, [90, 90, 90, 10], { rain: 0.4 }), "Rain now, easing around 1 PM. About 8 mm still to come.");
   assert.equal(make({ ...dry, feels: -28, gust: 70 }, []), "No rain or snow expected in the next 18 hours. Very cold with the wind, so cover up. Strong gusts, up to 70 km/h.");
+});
+
+/** Made at 10:00, or at another hour of the same day, and looked at `later` hours after that. */
+const HOUR = 60 * 60_000;
+const lookAt = (later, { hour = 10, change = () => {} } = {}) => {
+  const w = { ...example(), at: 1_000 * HOUR };
+  const shift = (time) => new Date(Date.parse(`${time}:00Z`) + (hour - 10) * HOUR).toISOString().slice(0, 16);
+  w.now.time = shift(w.now.time);
+  w.hours = w.hours.map((h) => ({ ...h, time: shift(h.time) }));
+  change(w);
+  return outlook(w, w.at + later * HOUR);
+};
+const dates = (o) => o.next.map((d) => d.date.slice(8));
+
+test("compact: today by day, and the three days after it", () => {
+  const { next, ...today } = lookAt(0);
+  assert.deepEqual(today, { old: false, high: 23, low: 9, chance: 10, snow: 0, rain: 0 });
+  assert.deepEqual(next.map((d) => d.date), ["2027-05-15", "2027-05-16", "2027-05-17"]);
+  assert.equal(outlook(example()).high, 23, "an example has no age");
+  assert.equal(lookAt(-3).old, false, "a screen whose clock is behind");
+  assert.equal(lookAt(0, { change: (w) => (w.days[0].chance = null) }).chance, null);
+  assert.deepEqual(dates(lookAt(0, { change: (w) => (w.days.length = 2) })), ["15"]);
+});
+
+test("compact: in the evening it's about the night, not a high that has been", () => {
+  const evening = (change) => lookAt(0, { hour: 18, change: (w) => {
+    Object.assign(w.now, { temp: 8 });
+    // 18:00 to 18:00. The night's coldest hour is 5:00; the next evening is colder, and wetter, than all of it.
+    w.hours = w.hours.map((h, i) => ({ ...h, temp: i === 11 ? 3 : i > 20 ? -5 : 10, chance: i === 6 ? 40 : i > 20 ? 90 : 0, rain: i === 6 ? 2 : i > 20 ? 5 : 0, snow: 0 }));
+    change?.(w);
+  } });
+  assert.deepEqual({ ...evening(), next: 0 }, { old: false, high: null, low: 3, chance: 40, snow: 0, rain: 2, next: 0 });
+  assert.equal(evening((w) => (w.now.temp = 1)).low, 1, "never above what it is now");
+  assert.equal(evening((w) => w.hours.forEach((h) => (h.chance = null))).chance, null);
+  assert.equal(evening((w) => (w.hours = [])).high, 23, "without hours, the day is all there is");
+  assert.equal(lookAt(0, { hour: 17 }).high, 23);
+  assert.equal(lookAt(1.5, { hour: 17 }).high, null, "it goes by the time now");
+});
+
+test("compact: a forecast from yesterday doesn't call today tomorrow", () => {
+  assert.equal(lookAt(1.9).old, false);
+  const next = lookAt(23);
+  assert.deepEqual([next.old, next.high, next.low, dates(next)], [true, 22, 10, ["16", "17", "18"]]);
+  assert.deepEqual(dates(lookAt(24 * 9)), ["24"]);
+  assert.deepEqual(dates(lookAt(24 * 10)), []);
+  assert.equal(lookAt(24 * 11), null);
 });

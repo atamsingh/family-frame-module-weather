@@ -68,11 +68,11 @@ test("finds a postal code, however it's typed, and cities with Canada first", as
   assert.deepEqual([postalOf("90210").country, postalOf("110001").country, postalOf("Oro"), postalOf("D1A")], ["us", "in", null, null]);
 });
 
-test("a forecast starts at this hour, in the place's own time, and skips days that aren't known", async () => {
+test("a forecast starts at this hour, in the place's own time, skips days that aren't known and doesn't call an unknown chance 0%", async () => {
   const { body } = await call(HERE);
   assert.deepEqual([body.now.icon, body.now.condition, body.now.from], ["snow", "Snow", "N"]);
-  assert.deepEqual([body.hours.length, body.hours[0].time, body.hours[0].temp, body.hours[0].chance, body.hours[0].rain], [25, "2026-12-25T14:00", 14, 0, 0.2]);
-  assert.deepEqual(body.days.map((d) => [d.date, d.rain, d.snow, d.chance]), [["2026-12-25", 1.5, 4, 90], ["2026-12-26", 0, 0, 0]]);
+  assert.deepEqual([body.hours.length, body.hours[0].time, body.hours[0].temp, body.hours[0].chance, body.hours[0].rain], [25, "2026-12-25T14:00", 14, null, 0.2]);
+  assert.deepEqual(body.days.map((d) => [d.date, d.rain, d.snow, d.chance]), [["2026-12-25", 1.5, 4, 90], ["2026-12-26", 0, 0, null]]);
   assert.deepEqual([body.air, body.alerts[0].title, body.alertsChecked], [30, "Snowfall warning", true]);
 });
 

@@ -1,13 +1,14 @@
 {
   "id": "weather",
   "name": "Weather",
-  "description": "The weather for a city or postal code: now, the coming hours, or the days ahead. Tap it for the full forecast, with alerts for Canada.",
-  "version": "1.1.0",
+  "description": "The weather for a city or postal code: now, the coming hours, the days ahead, or a compact view with a bit of each. Tap it for the full forecast, with alerts for Canada.",
+  "version": "1.2.0",
   "contract": 1,
   "views": [
     { "id": "now", "sizes": ["6x4", "8x4", "6x3", "4x4", "6x2", "4x2", "3x3", "2x2"] },
     { "id": "days", "sizes": ["12x4", "12x3", "8x3", "6x6", "4x6"] },
     { "id": "hours", "sizes": ["12x4", "12x3", "8x4", "6x4"] },
+    { "id": "compact", "sizes": ["6x2", "8x3", "12x4"] },
     { "id": "page", "sizes": ["full"] }
   ],
   "settings": [

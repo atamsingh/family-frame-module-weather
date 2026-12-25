@@ -103,12 +103,12 @@ export function shape(d) {
     },
     hours: h.time.slice(from, from + HOURS).map((time, k) => {
       const i = from + k;
-      return { time, temp: h.temperature_2m[i], feels: h.apparent_temperature[i], chance: h.precipitation_probability[i] ?? 0, rain: (h.rain[i] ?? 0) + (h.showers[i] ?? 0), snow: h.snowfall[i] ?? 0, icon: describe(h.weather_code[i], !!h.is_day[i])[0] };
+      return { time, temp: h.temperature_2m[i], feels: h.apparent_temperature[i], chance: h.precipitation_probability[i] ?? null, rain: (h.rain[i] ?? 0) + (h.showers[i] ?? 0), snow: h.snowfall[i] ?? 0, icon: describe(h.weather_code[i], !!h.is_day[i])[0] };
     }).filter((x) => x.temp !== null),
     days: y.time.map((date, i) => {
       const [picture, words] = describe(y.weather_code[i]);
       return {
-        date, icon: picture, condition: words, low: y.temperature_2m_min[i], high: y.temperature_2m_max[i], chance: y.precipitation_probability_max[i] ?? 0,
+        date, icon: picture, condition: words, low: y.temperature_2m_min[i], high: y.temperature_2m_max[i], chance: y.precipitation_probability_max[i] ?? null,
         rain: (y.rain_sum[i] ?? 0) + (y.showers_sum[i] ?? 0), snow: y.snowfall_sum[i] ?? 0, sunrise: y.sunrise[i], sunset: y.sunset[i], uv: y.uv_index_max[i],
       };
     }).filter((x, i) => x.low !== null && x.high !== null && y.weather_code[i] !== null), // far-off days can be incomplete
