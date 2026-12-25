@@ -1,0 +1,24 @@
+{
+  "id": "weather",
+  "name": "Weather",
+  "description": "The weather for a city or postal code: now, the coming hours, or the days ahead. Tap it for the full forecast, with alerts for Canada.",
+  "version": "1.0.0",
+  "contract": 1,
+  "views": [
+    { "id": "now", "sizes": ["6x4", "8x4", "6x3", "4x4", "6x2", "4x2", "3x3", "2x2"] },
+    { "id": "days", "sizes": ["12x4", "12x3", "8x3", "6x6", "4x6"] },
+    { "id": "hours", "sizes": ["12x4", "12x3", "8x4", "6x4"] },
+    { "id": "page", "sizes": ["full"] }
+  ],
+  "settings": [
+    { "id": "place", "label": "Place", "type": "lookup", "from": "places", "hint": "A city, or a postal code like M5V." },
+    { "id": "name", "label": "Name", "type": "text", "hint": "Shown in place of the city, like Home or Cottage." },
+    {
+      "id": "units", "label": "Units", "type": "choice",
+      "options": [
+        { "value": "metric", "label": "°C, km/h, mm" },
+        { "value": "us", "label": "°F, mph, inches" }
+      ]
+    }
+  ]
+}
