@@ -229,7 +229,7 @@ function now(tile, w, { cols, rows }, name, read) {
   } else if (cols / rows >= 2) {
     inner = make("div", "fit", make("div", "place", name), make("div", "row", main, make("div", "side", make("span", "", w.now.condition), highLow(today, read), rows >= 4 && feels, rows >= 4 && wet)), alertChip(w));
   } else {
-    inner = make("div", "fit center", make("div", "place", name), main, make("div", "", w.now.condition), rows >= 4 ? make("div", "row", highLow(today, read), cols >= 6 && feels, cols >= 6 && wet) : null, rows >= 4 ? alertChip(w) : alertChip(w, false));
+    inner = make("div", "fit center", make("div", "place", name), main, make("div", "", w.now.condition), rows >= 4 ? make("div", "row", highLow(today, read), ...(cols >= 6 ? [feels, wet] : []).filter(Boolean).map((t) => make("span", "", t))) : null, rows >= 4 ? alertChip(w) : alertChip(w, false));
   }
   tile.append(inner);
   fit(tile, inner, cols <= 4 ? 0.82 : 0.88);
