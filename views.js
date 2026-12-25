@@ -46,23 +46,27 @@ const css = `
   .note { padding: 1em; text-align: center; display: grid; gap: .4em; justify-items: center; }
   .note .glyph { font-size: 2.2em; }
 
-  .page { padding: 1em 1.1em 1.4em; display: grid; gap: 1.3em; line-height: 1.35; }
-  .page.wide { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 2.2em; align-items: start; }
+  /* Sized in cells, like the tiles: 1em is 0.3 of one, and the top row is one cell. Only fingers need more. */
+  .page { --tap: 2.2em; padding: 0 .9em .8em; display: grid; gap: .8em; line-height: 1.3; }
+  @media (pointer: coarse) { .page { --tap: max(2.2em, 44px); } }
+  .page.half > .main { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 7fr); column-gap: 1.2em; align-items: center; }
+  .page.wide { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.8em; align-items: start; }
   .page.wide > .top, .page.wide > .foot { grid-column: 1 / -1; }
-  .col { display: grid; gap: 1.3em; min-width: 0; }
-  .top { display: flex; align-items: center; gap: .8em; }
-  .top h1 { margin: 0; flex: 1; min-width: 0; font-size: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
-  .back { display: inline-flex; align-items: center; gap: .3em; min-height: 44px; padding: .4em .9em .4em .6em; font: inherit; font-weight: 600; color: inherit; background: var(--field); border: 0; border-radius: .6em; cursor: pointer; }
+  .col, .main { display: grid; gap: .8em; min-width: 0; }
+  .top { display: flex; align-items: center; gap: .8em; padding-top: .55em; }
+  .top h1 { margin: 0; flex: 1; min-width: 0; font-size: 1.25em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
+  .back { display: inline-flex; align-items: center; gap: .3em; min-height: var(--tap); padding: .3em .9em .3em .6em; font: inherit; font-weight: 600; color: inherit; background: var(--field); border: 0; border-radius: .6em; cursor: pointer; }
   .back .glyph { font-size: 1.2em; }
   .hero { display: flex; align-items: center; gap: 1.2em; }
-  .hero > .glyph { font-size: 5.4em; stroke-width: 1.4; }
-  .hero .temp { font-size: 4.6em; }
-  .hero .words { font-size: 1.2em; margin-top: .3em; }
-  .summary { margin: 0; font-size: 1.15em; }
-  .facts { display: grid; gap: 1em .6em; text-align: center; }
-  .facts .glyph { font-size: 1.7em; margin: 0 auto .15em; color: var(--dim); }
+  .hero > .glyph { font-size: 4.6em; stroke-width: 1.4; }
+  .hero .temp { font-size: 3.6em; }
+  .hero .words { font-size: 1.1em; margin-top: .3em; }
+  .summary { margin: 0; font-size: 1.05em; }
+  .facts { display: grid; gap: .6em 1em; }
+  .facts > div { display: flex; align-items: center; gap: .6em; min-width: 0; line-height: 1.2; }
+  .facts .glyph { font-size: 1.7em; color: var(--dim); }
   .facts small { display: block; color: var(--dim); font-size: .82em; }
-  h2 { margin: 0 0 .5em; font-family: var(--font-display); font-size: 1.1em; }
+  h2 { margin: 0 0 .3em; font-family: var(--font-display); font-size: 1.1em; }
   .key { display: flex; flex-wrap: wrap; gap: .2em 1.2em; font-size: .82em; color: var(--dim); margin-bottom: .3em; }
   .key span { display: inline-flex; align-items: center; gap: .4em; }
   .key i { width: 1.3em; border-top: .18em solid var(--ink); }
@@ -71,7 +75,7 @@ const css = `
   .alert { border-radius: .7em; background: #ffd23e; color: #1d1600; }
   .alert.orange { background: #f59331; color: #1d0f00; }
   .alert.red { background: #b3201e; color: #fff; }
-  .alert summary { display: flex; align-items: center; gap: .7em; padding: .6em .9em; min-height: 44px; cursor: pointer; list-style: none; }
+  .alert summary { display: flex; align-items: center; gap: .7em; padding: .3em .9em; min-height: var(--tap); cursor: pointer; list-style: none; }
   .alert summary::-webkit-details-marker { display: none; }
   .alert summary > div { flex: 1; }
   .alert .glyph { font-size: 1.5em; }
@@ -79,8 +83,8 @@ const css = `
   .alert[open] summary > :last-child { rotate: 90deg; }
   .alert p { margin: 0; padding: 0 .9em .9em; white-space: pre-line; overflow-wrap: anywhere; }
   .week { display: grid; gap: .1em; }
-  .week > div { display: grid; grid-template-columns: 4.6em 1.7em 6.2em 2.3em minmax(0, 1fr) 2.3em; align-items: center; gap: .5em; min-height: 2.15em; }
-  .week .glyph { font-size: 1.5em; }
+  .week > div { display: grid; grid-template-columns: 4.6em 1.7em 6.2em 2.3em minmax(0, 1fr) 2.3em; align-items: center; gap: .5em; min-height: 1.7em; }
+  .week .glyph { font-size: 1.4em; }
   .week .rough { opacity: .68; }
   .week .wet { color: var(--accent); font-size: .82em; white-space: nowrap; }
   .num { text-align: right; }
@@ -303,10 +307,12 @@ function hours(tile, w, { cols, rows, cell }, name, read) {
 function page(el, w, frame, name, read, opened) {
   const { cols, rows, cell } = frame;
   const wide = cols > rows;
-  const size = Math.max(cell * (wide ? 0.27 : 0.3), 15);
+  // The same size as in the tiles. A small touch screen, like a phone, needs it bigger.
+  const size = matchMedia("(pointer: coarse)").matches ? Math.max(cell * 0.3, 15) : cell * 0.3;
+  const half = !wide && (cols * cell) / size > 32;
   const today = w.days[0];
   const snowy = today.snow >= 0.5 || (w.now.temp <= 0 && today.rain < 1);
-  const fact = (icon, value, words) => make("div", "", glyph(icon), make("div", "", value), make("small", "", words));
+  const fact = (icon, value, words) => make("div", "", glyph(icon), make("div", "", value, make("small", "", words)));
 
   const back = make("button", "back", glyph("back"), "Back");
   back.onclick = () => frame.close();
@@ -319,7 +325,7 @@ function page(el, w, frame, name, read, opened) {
     return box;
   });
   const facts = make("div", "facts",
-    fact("wind", read.speed(w.now.wind), w.now.gust >= w.now.wind + 10 ? `From ${w.now.from}, gusts ${read.speed(w.now.gust)}` : `Wind from ${w.now.from}`),
+    fact("wind", read.speed(w.now.wind), w.now.gust >= w.now.wind + 10 ? `${w.now.from}, gusts ${read.speed(w.now.gust)}` : `Wind from ${w.now.from}`),
     fact(snowy ? "flake" : "drop", read.amount(today) || (today.chance >= 10 ? `${Math.round(today.chance)}%` : "None"), snowy ? "Snow today" : "Rain today"),
     fact("drop", `${Math.round(w.now.humidity)}%`, "Humidity"),
     today.uv >= 1 ? fact("uv", String(Math.round(today.uv)), "UV index") : null,
@@ -350,14 +356,14 @@ function page(el, w, frame, name, read, opened) {
   const updated = w.at ? `Updated ${new Date(w.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. ` : "";
   const top = make("div", "top", back, make("h1", "show", name));
   const foot = make("div", "foot", `${updated}${w.alertsChecked ? "" : "Couldn't check for alerts just now. "}Days past a week are a rough guide. Forecast from Open-Meteo.com, alerts from Environment and Climate Change Canada.`);
-  const first = [hero, ...alerts, make("p", "summary", summarize(w, read)), facts, next];
-  const box = make("div", `page${wide ? " wide" : ""}`, top, ...(wide ? [make("div", "col", ...first), make("div", "col", week)] : [...first, week]), foot);
+  const first = [make("div", "main", hero, facts), ...alerts, make("p", "summary", summarize(w, read)), next];
+  const box = make("div", `page${wide ? " wide" : half ? " half" : ""}`, top, ...(wide ? [make("div", "col", ...first), make("div", "col", week)] : [...first, week]), foot);
   box.style.fontSize = `${size}px`;
   el.append(box);
-  // All in one row, or two even ones.
-  const count = facts.childElementCount;
-  facts.style.gridTemplateColumns = `repeat(${facts.clientWidth >= count * size * 5.8 ? count : Math.ceil(count / 2)}, minmax(0, 1fr))`;
-  area.append(chart(w, area.clientWidth, size * 9.5, size * 0.95, read, { feels: true }));
+  facts.style.gridTemplateColumns = `repeat(${Math.max(2, Math.min(3, Math.floor(facts.clientWidth / (size * 9))))}, minmax(0, 1fr))`;
+  // The chart takes what room is left, so the page fills the screen.
+  const spare = Math.min(3 * cell, Math.max(0, (rows - 0.2) * cell - box.offsetHeight - size * 8));
+  area.append(chart(w, area.clientWidth, size * 8 + (wide ? 0 : spare), size * 0.95, read, { feels: true }));
 }
 
 function note(el, icon, ...words) {
@@ -388,7 +394,7 @@ export function mount(el, frame) {
     if (full) {
       if (data) return page(root, data, frame, name, read, opened);
       const box = make("div", "page");
-      box.style.fontSize = `${Math.max(frame.cell * 0.3, 15)}px`;
+      box.style.fontSize = matchMedia("(pointer: coarse)").matches ? `${Math.max(frame.cell * 0.3, 15)}px` : `${frame.cell * 0.3}px`;
       const back = make("button", "back", glyph("back"), "Back");
       back.onclick = () => frame.close();
       box.append(make("div", "top", back, make("h1", "show", place ? name : "Weather")));
