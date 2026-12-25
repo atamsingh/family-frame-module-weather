@@ -8,7 +8,7 @@ Tap it for the full forecast. Made for Canada first, with Environment Canada's a
 In your frame, open Settings and paste this under Modules:
 
 ```
-atamsingh/family-frame-weather
+atamsingh/family-frame-module-weather
 ```
 
 You get the newest version, pinned: it won't change until you choose to. Then press Arrange the wall, press the weather,
@@ -76,7 +76,7 @@ There's no build step: `views.js` draws, `server.js` fetches. `node --test` chec
 To redo the pictures, run this in a copy of the Family Frame repo:
 
 ```bash
-npm run pictures -- ../family-frame-weather
+npm run pictures -- ../family-frame-module-weather
 ```
 
 To release a version, change `version` in `module.json`, commit, and tag the commit with the same number, like
