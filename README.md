@@ -43,6 +43,10 @@ also goes back by itself when nobody touches it.
 
 ![The full page, by day and at night](docs/page.png)
 
+The same on a phone:
+
+![The full page on a phone, by day and at night](docs/phone.png)
+
 ## Settings
 
 Each one on the wall has its own, so you can have home and the cottage side by side.

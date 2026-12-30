@@ -108,6 +108,7 @@ const css = `
 
   /* Sized in cells, like the tiles: 1em is 0.3 of one, and the top row is one cell. Only fingers need more. */
   .page { --tap: 2.2em; padding: 0 .9em .8em; display: grid; gap: .8em; line-height: 1.3; }
+  .page.narrow { grid-template-columns: minmax(0, 1fr); }
   @media (pointer: coarse) { .page { --tap: max(2.2em, 44px); } }
   .page.half > .main { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 7fr); column-gap: 1.2em; align-items: center; }
   .page.wide { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.8em; align-items: start; }
@@ -130,6 +131,7 @@ const css = `
   .page .facts > div { display: flex; align-items: center; gap: .6em; min-width: 0; line-height: 1.2; }
   .page .facts .glyph { font-size: 1.7em; color: var(--dim); }
   .page .facts small { display: block; color: var(--dim); font-size: .82em; }
+  .narrow .facts { column-gap: .5em; } .narrow .facts > div { gap: .45em; }
   h2 { margin: 0 0 .3em; font-family: var(--font-display); font-size: 1.1em; }
   .key { display: flex; flex-wrap: wrap; gap: .2em 1.2em; font-size: .82em; color: var(--dim); margin-bottom: .3em; }
   .key span { display: inline-flex; align-items: center; gap: .4em; }
@@ -149,6 +151,9 @@ const css = `
   .week { display: grid; gap: .1em; }
   .week > div { display: grid; grid-template-columns: 4.6em 1.7em 6.2em 2.3em minmax(0, 1fr) 2.3em; align-items: center; gap: .5em; min-height: 1.7em; }
   .week .glyph { font-size: 1.4em; }
+  /* On a phone the columns are only as wide as what's in them, and the bar gets the rest. */
+  .narrow .week { grid-template-columns: auto auto auto auto minmax(0, 1fr) auto; column-gap: .5em; }
+  .narrow .week > div { grid-column: 1 / -1; grid-template-columns: subgrid; }
   .week .rough { opacity: .68; }
   .week .ice { grid-column: 3 / -1; margin-top: -.35em; font-size: .82em; color: var(--accent); }
   .week .wet { color: var(--accent); font-size: .82em; white-space: nowrap; }
@@ -829,9 +834,10 @@ function hourChart(w, width, height, f, label, now = Date.now()) {
   };
   const points = rates.map((rate, i) => [from + i * MINUTE, rate]).filter(([t]) => t >= now - MINUTE).map(([t, rate]) => `${Math.max(left, x(t)).toFixed(1)},${y(rate).toFixed(1)}`);
   const text = (tx, ty, words, anchor) => `<text class="quiet" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" font-size="${(f * 0.85).toFixed(1)}" style="text-anchor:${anchor}">${words}</text>`;
-  // The place's own clock, at every quarter of an hour.
+  // The place's own clock, at every quarter of an hour, or at every half where those would touch.
   const local = Date.parse(`${spells[0].begins}:00Z`) - spells[0].from, quarter = 15 * MINUTE, ticks = [];
-  for (let t = Math.ceil((now + local) / quarter) * quarter - local; t <= to; t += quarter) if (x(t) > left + f * 3.6 && x(t) < width - f * 1.6) ticks.push([x(t), clockOf(new Date(t + local).toISOString().slice(0, 16))]);
+  const step = (quarter / (to - now)) * (width - left) < f * 4 ? quarter * 2 : quarter;
+  for (let t = Math.ceil((now + local) / step) * step - local; t <= to; t += step) if (x(t) > left + f * 3.6 && x(t) < width - f * 1.6) ticks.push([x(t), clockOf(new Date(t + local).toISOString().slice(0, 16))]);
   const box = document.createElement("template");
   box.innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">
     ${HARD.map(([name, most], i) => `<line x1="${left}" x2="${width}" y1="${y(most).toFixed(1)}" y2="${y(most).toFixed(1)}" stroke="var(--line)" stroke-width="1"/>${text(0, bottom - ((i + 0.5) / HARD.length) * (bottom - top) + f * 0.3, name, "start")}`).join("")}
@@ -845,12 +851,16 @@ function hourChart(w, width, height, f, label, now = Date.now()) {
 
 const chartKey = () => make("div", "key", make("span", "", make("i"), "Temperature"), make("span", "", make("i", "feels"), "Feels like"), make("span", "", make("i", "wet"), "Chance of rain or snow"));
 
+/** How large a page's letters are, in pixels: the same as in the tiles, and bigger on a small touch screen. And how many of them fit `across`, which is `narrow` on a phone. */
+function pageSize({ cols, cell }) {
+  const size = matchMedia("(pointer: coarse)").matches ? Math.max(cell * 0.3, 15) : cell * 0.3, across = (cols * cell) / size;
+  return { size, across, narrow: across < 24 };
+}
+
 function page(el, w, frame, name, read, opened) {
   const { cols, rows, cell } = frame;
-  const wide = cols > rows;
-  // The same size as in the tiles. A small touch screen, like a phone, needs it bigger.
-  const size = matchMedia("(pointer: coarse)").matches ? Math.max(cell * 0.3, 15) : cell * 0.3;
-  const half = !wide && (cols * cell) / size > 32;
+  const { size, across, narrow } = pageSize(frame);
+  const wide = cols > rows && !narrow, half = !wide && across > 32;
   const today = w.days[0];
   const snowy = isSnowy(today, w.now.temp);
   const fact = (icon, value, words) => make("div", "", glyph(icon), make("div", "", value, make("small", "", words)));
@@ -908,7 +918,7 @@ function page(el, w, frame, name, read, opened) {
   });
   const sentence = summarize(w, read);
   const first = [notice, make("div", "main", main, facts), ...alerts, ...lines.map((l) => l.el), sentence && make("p", "summary", sentence), next].filter(Boolean);
-  const box = make("div", `page${wide ? " wide" : half ? " half" : ""}`, top, ...(wide ? [make("div", "col", ...first), make("div", "col", week)] : [...first, week]), foot);
+  const box = make("div", `page${wide ? " wide" : half ? " half" : narrow ? " narrow" : ""}`, top, ...(wide ? [make("div", "col", ...first), make("div", "col", week)] : [...first, week]), foot);
   box.style.fontSize = `${size}px`;
   el.append(box);
   facts.style.gridTemplateColumns = `repeat(${Math.max(2, Math.min(3, Math.floor(facts.clientWidth / (size * 9))))}, minmax(0, 1fr))`;
@@ -972,13 +982,13 @@ export function mount(el, frame) {
     still = undefined;
     if (full) {
       if (data) return void (still = page(root, data, frame, name, read, opened));
-      const box = make("div", "page");
-      box.style.fontSize = matchMedia("(pointer: coarse)").matches ? `${Math.max(frame.cell * 0.3, 15)}px` : `${frame.cell * 0.3}px`;
+      const { size, narrow } = pageSize(frame), box = make("div", narrow ? "page narrow" : "page");
+      box.style.fontSize = `${size}px`;
       const back = make("button", "back", glyph("back"), "Back");
       back.onclick = () => frame.close();
       box.append(make("div", "top", back, make("h1", "show", place ? name : "Weather")));
       root.append(box);
-      return void (place ? note(box, "cloud", ...problem()) : note(box, "cloud-sun", "No place yet", "In Settings, press Arrange the wall, then press the weather to choose one."));
+      return void (place ? note(box, "cloud", ...problem()) : note(box, "cloud-sun", "No place yet", "In Settings, press the weather while arranging to choose one."));
     }
     const tile = make("button", "tile");
     tile.type = "button";
@@ -1001,7 +1011,7 @@ export function mount(el, frame) {
     }
     const letters = { scale, bar: () => {} };
     if (place) say(room, frame, letters, "cloud", ...problem());
-    else say(room, frame, letters, "cloud-sun", "Choose a place", frame.cols * frame.rows > 6 ? "Press Arrange the wall, then press this tile" : "");
+    else say(room, frame, letters, "cloud-sun", "Choose a place", frame.cols * frame.rows > 6 ? "Press this tile while arranging" : "");
   };
 
   const load = async () => {
