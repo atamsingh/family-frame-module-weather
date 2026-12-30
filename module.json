@@ -2,7 +2,7 @@
   "id": "weather",
   "name": "Weather",
   "description": "The weather for a city or postal code: now, the coming hours, the days ahead, or a compact view with a bit of each. Tap it for the full forecast, with alerts for Canada.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "contract": 1,
   "views": [
     { "id": "now", "sizes": ["6x4", "8x4", "6x3", "4x4", "6x2", "4x2", "3x3", "2x2"] },
@@ -20,6 +20,19 @@
         { "value": "metric", "label": "°C, km/h, mm" },
         { "value": "us", "label": "°F, mph, inches" }
       ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "forecast", "title": "See the weather", "kind": "look",
+      "description": "The weather now and for the days ahead, starting with today: conditions, temperature, wind, rain and snow. Without a place, it's for every place that's on the family's wall, such as home, by the names they use. Places in Canada also have the official alerts, if there are any. Times are the place's own.",
+      "input": {
+        "properties": {
+          "place": { "type": "string", "description": "Leave this out for the family's own weather, also for \"here\" and \"at home\". Otherwise a name from the wall like \"Cottage\", a city like \"London, England\", or a postal code. If the answer has other_places and one of those was meant, ask again with that" },
+          "days": { "type": "integer", "minimum": 1, "maximum": 16, "description": "How many days, today included. 3 when left out" },
+          "hours": { "type": "boolean", "description": "true for the next 24 hours, hour by hour. For questions about a part of the day, like this afternoon" }
+        }
+      }
     }
   ]
 }

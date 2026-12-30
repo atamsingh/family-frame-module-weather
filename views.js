@@ -500,7 +500,9 @@ export function mount(el, frame) {
   const load = async () => {
     clearTimeout(retry);
     try {
-      data = await frame.call(`forecast?place=${encodeURIComponent(place.value)}`);
+      // The rest is only for assistants, so they know the places on the wall by the same names. Examples aren't on it.
+      const more = frame.example ? {} : { label: place.label, name: settings.name.trim(), units: settings.units };
+      data = await frame.call(`forecast?${new URLSearchParams({ place: place.value, ...more })}`);
       error = null;
     } catch (e) {
       error = e.message;

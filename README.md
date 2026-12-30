@@ -50,6 +50,17 @@ Each one on the wall has its own, so you can have home and the cottage side by s
 
 Cities everywhere work. Postal codes work for Canada, and as a bonus for the US and India.
 
+## Ask an assistant
+
+You can also just ask Claude, or another assistant. Connect it first, in Settings, under Assistants. Then say things like:
+
+- "Do we need umbrellas this afternoon?"
+- "What will it be like at the cottage this weekend?"
+- "How cold is it in London, England?"
+
+When you don't name a place, it gives the weather for the places on your wall, under the names you gave them and in the
+same units. It can only look.
+
 ## Alerts
 
 For places in Canada, alerts come from Environment and Climate Change Canada for the exact spot, not the whole
@@ -68,8 +79,10 @@ Don't rely on this alone for your safety.
 
 None of them need a key. They're told the place to about a kilometre, and the postal code while you search.
 
-`server.js` fetches again every 10 minutes for the places that are on a screen, and tells the screens. Nothing is saved:
-after a restart, the first screen to ask gets a new forecast.
+`server.js` fetches again every 10 minutes for the places that are on a screen, and tells the screens. Forecasts aren't
+saved: after a restart, the first screen to ask gets a new one. Only the places on your wall are, with their names and
+units, so assistants also know them when no screen is on. That's in your own frame's database. It can take 20 minutes
+until a new place is saved or an old one forgotten.
 
 ## Themes
 
