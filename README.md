@@ -19,18 +19,23 @@ and choose a place.
 
 ![Every view at every size](docs/views.png)
 
-| View | Sizes | What it shows |
-|---|---|---|
-| Now | 8x4, 6x4, 6x3, 6x2, 4x4, 4x2, 3x3, 2x2 | The temperature, conditions, high and low, and any alert |
-| Days | 12x4, 12x3, 8x3, 6x6, 4x6 | Now, and the next three or five days |
-| Hours | 12x4, 12x3, 8x4, 6x4 | A chart of the next 24 hours |
-| Compact | 12x4, 8x3, 6x2 | The most in a low, wide tile: high and low, what it feels like, wind and gusts, the chance of rain or snow, and three days |
-| Page | Full page | Everything, opened by tapping any of the others |
+| View | Smallest | Largest | What it shows |
+|---|---|---|---|
+| Now | 2x2 | 12x8 | The temperature, and with more room the conditions, high and low, what it feels like, rain or snow, wind, the sun, air, UV and a sentence about the coming hours |
+| Days | 3x2 | 12x12 | Three to ten days: next to each other in a low, wide tile, otherwise below each other. Now goes with them when there's room |
+| Hours | 3x2 | 12x8 | A chart of the next 24 hours, or in a small or narrow tile the coming hours by themselves |
+| Compact | 4x2 | 12x4 | The most in a low, wide tile: high and low, what it feels like, wind and gusts, the chance of rain or snow, and up to seven days |
+| Page | Full page | | Everything, opened by tapping any of the others |
 
-Compact has no place name in the tile, but the full page does. From 6 in the evening until midnight it shows tonight's low
-in place of the day's high and low. An alert is a small sign at 6x2, and written out at the bigger sizes. When there has
-been no new forecast for two hours, what it was like then turns quiet, and it says when that was. On a grid of 24, choose
-12x4: that's as big there as 6x2 is on a grid of 12.
+Drag a tile's corner to any size from the smallest to the largest. Letters get larger first, and then there's more to see. On
+a frame from before that, you choose from a list of sizes.
+
+An official warning is always there: written out in its own colour along the bottom of the tile. Only where the words would
+take more than half of the tile, as in the smallest one on a phone, is it just a sign. Tap it to read it all.
+
+The smallest tiles, and Compact, have no place name, but the full page does. From 6 in the evening until midnight, Compact
+shows tonight's low in place of the day's high and low. When there has been no new forecast for two hours, what it was like
+then turns quiet, and it says when that was. On a grid of 24, choose 12x4: that's as big there as 6x2 is on a grid of 12.
 
 The full page adds what it feels like, wind, humidity, UV, air quality, sunrise and sunset, the full text of alerts, and
 up to 16 days. It shows the place you tapped. Go back with the Back button or the wall's icon; it also goes back by

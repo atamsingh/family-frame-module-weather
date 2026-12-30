@@ -1,7 +1,8 @@
 // Run with: node --test
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { example, outlook, reader, summarize } from "./views.js";
+import { choose, example, hoursApart, outlook, reader, summarize, sunOf } from "./views.js";
 
 test("numbers in both kinds of units", () => {
   const [metric, us] = [reader("metric"), reader("us")];
@@ -76,4 +77,58 @@ test("compact: a forecast from yesterday doesn't call today tomorrow", () => {
   assert.deepEqual(dates(lookAt(24 * 9)), ["24"]);
   assert.deepEqual(dates(lookAt(24 * 10)), []);
   assert.equal(lookAt(24 * 11), null);
+});
+
+/** Ways are only names here, and `sizes` says how large the text of each would be. */
+const chosen = (sizes, ...choices) => choose(choices.map(([least, ...ways]) => ({ least, ways })), (way) => sizes[way]).way;
+
+test("what fits: the fullest that can still be read", () => {
+  const sizes = { all: 18, some: 26, few: 40 };
+  assert.equal(chosen(sizes, [24, "all"], [24, "some"], [0, "few"]), "some");
+  assert.equal(chosen(sizes, [16, "all"], [16, "some"], [0, "few"]), "all");
+  assert.equal(chosen(sizes, [50, "all"], [50, "some"], [0, "few"]), "few");
+});
+
+test("what fits: the first way, unless another makes the text a good deal larger", () => {
+  assert.equal(chosen({ row: 30, column: 32 }, [20, "row", "column"]), "row");
+  assert.equal(chosen({ row: 20, column: 32 }, [20, "row", "column"]), "column");
+  assert.equal(chosen({ row: 30, column: 32, less: 60 }, [31, "row", "column"], [0, "less"]), "column", "one that's too small doesn't win by coming first");
+});
+
+test("what fits: nothing is left out when that doesn't make the text larger", () => {
+  // As in a low tile with a warning in it, where the height decides and not how many days there are.
+  assert.equal(chosen({ seven: 18, three: 18, one: 19 }, [25, "seven"], [25, "three"], [0, "one"]), "seven");
+  assert.equal(chosen({ seven: 12, three: 18, one: 19 }, [25, "seven"], [25, "three"], [0, "one"]), "three");
+});
+
+test("what fits: hours are further apart when there are fewer", () => {
+  assert.deepEqual([3, 5, 8, 9, 12, 24].map((n) => hoursApart(n)), [3, 3, 3, 2, 2, 1]);
+  assert.equal(hoursApart(3, 4), 1, "with only a few hours known, all of them");
+  assert.equal(hoursApart(12, 3), 1);
+});
+
+test("the sun: whichever comes next", () => {
+  const at = (hour, change = () => {}) => {
+    const w = example(); // up at 5:52, down at 20:35
+    w.now.time = `2027-05-14T${hour}`;
+    change(w);
+    return sunOf(w).split(" ")[0];
+  };
+  assert.deepEqual(["04:00", "05:52", "20:00", "20:35", "23:00"].map((hour) => at(hour)), ["Sunrise", "Sunset", "Sunset", "Sunrise", "Sunrise"]);
+  assert.equal(at("23:00", (w) => (w.days.length = 1)), "Sunset");
+});
+
+test("compact: as many days as asked for", () => {
+  const w = example();
+  assert.equal(outlook(w, 0, 7).next.length, 7);
+  w.days.length = 3;
+  assert.equal(outlook(w, 0, 7).next.length, 2);
+});
+
+test("every tile can be all of its listed sizes and what's between its smallest and largest", async () => {
+  const { views } = JSON.parse(await readFile(new URL("module.json", import.meta.url), "utf8"));
+  const read = (size) => size.split("x").map(Number);
+  for (const { id, sizes, min, max } of views.filter((v) => v.id !== "page")) {
+    for (const size of sizes) assert.ok(read(size).every((n, i) => n >= read(min)[i] && n <= read(max)[i]), `${id} ${size}`);
+  }
 });
