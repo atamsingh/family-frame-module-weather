@@ -59,7 +59,7 @@ Cities everywhere work. Postal codes work for Canada, and as a bonus for the US 
 
 You don't need one. But the free forecasts have a limit for each internet address, and in the cloud, such as on Render, your
 frame shares its address with many other programs. [Open-Meteo says so itself](https://open-meteo.com/en/terms). When a tile says
-**The forecast was refused**, a key helps, because its limit is yours alone. It's from
+**The forecast was refused**, a key helps, because its limit is yours alone. It also adds [a few things](#what-a-key-adds). It's from
 [Pirate Weather](https://pirateweather.net) and free:
 
 1. On [pirateweather.net](https://pirateweather.net), press **Get an API key** and make an account.
@@ -70,7 +70,7 @@ frame shares its address with many other programs. [Open-Meteo says so itself](h
 
 | | |
 |---|---|
-| Its limit | 10,000 forecasts a month. Four places get a new one every 20 minutes, and with more places it's less often |
+| Its limit | 10,000 forecasts a month. One or two places get a new one every 10 minutes, three every 15, four every 20, and so on. 1,000 are kept for restarts and questions from assistants. When fewer are left than there should be, it's less often |
 | What it knows | 8 days, not 16 |
 | When it fails | Open-Meteo is asked, as without a key. If the key is wrong or used up, the full page says so |
 
@@ -78,6 +78,21 @@ The key is kept encrypted by your frame. Only `server.js` uses it, and only to a
 first sends the key in a header. If that's refused, it sends it in the address, which is what Pirate Weather's documentation
 shows, and stays with what worked. The key never goes to a screen, an assistant or another service, and Weather writes neither the key
 nor that address in the frame's log.
+
+### What a key adds
+
+A tile gets one line at most, and only when there's something to say. A warning for Canada comes before all of these, then they go in this order:
+
+| Line | When |
+|---|---|
+| **Lightning within 10 km** | Satellites saw a strike within 15 km a short while ago |
+| **Rain starts in 12 min**, or **Rain stops around 4:40 PM** | A radar, or a model that goes by 15 minutes, sees it coming within the hour. Also for snow, sleet and freezing rain. The full page then has a chart of the hour |
+| **Heavy smoke outside** | 55.5 µg/m³ or more near the ground, which the [US air quality index](https://www.epa.gov/system/files/documents/2024-02/pm-naaqs-air-quality-index-fact-sheet.pdf) calls unhealthy for everyone |
+
+Freezing rain is also in the days on the full page, and in the sentence about the coming hours.
+
+No line doesn't mean there's nothing: not every place has a radar or a satellite above it. Satellites can be late too, and miss strikes. So
+don't rely on this for your safety. When you hear thunder, go inside.
 
 ## Ask an assistant
 
@@ -87,6 +102,7 @@ You can also just ask Claude, or another assistant. Connect it first, in Setting
 - "What will it be like at the cottage this weekend?"
 - "How cold is it in London, England?"
 - "When will the rain stop?"
+- "Is there lightning near the cottage?"
 
 When you don't name a place, it gives the weather for the places on your wall, under the names you gave them and in the
 same units. It can only look.
@@ -110,13 +126,13 @@ Don't rely on this alone for your safety.
 
 They're told the place to about a kilometre, and what you type while you search. Nothing else about you.
 
-`server.js` fetches again every 10 minutes for the places that are on a screen, or every 20 with a key, and tells the screens.
+`server.js` fetches again every 10 minutes for the places that are on a screen, or as often as the key allows, and tells the screens.
 When a service refuses, it's asked again after 2 minutes, then 4, and so on up to an hour. The frame's log says which service
 the forecast comes from, and what went wrong.
 
 In your own frame's database are the places on your wall, with their names and units, so assistants also know them when no
 screen is on. The last good forecast of each is there too, saved once an hour at most, and shown after a restart as long as it says
-something about today. It can take 20 minutes until a new place is saved, or an old one forgotten.
+something about today. With a key, so is how many requests were made this month. It can take 20 minutes until a new place is saved, or an old one forgotten.
 
 ## Themes
 

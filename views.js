@@ -50,6 +50,10 @@ const css = `
   .since { justify-self: stretch; padding: 0 .5em .45em; text-align: center; color: var(--dim); line-height: 1.15; white-space: nowrap; overflow: hidden; }
   .tile.old .hero { color: var(--dim); }
 
+  /* What's about to happen, or close by: one line under everything. */
+  .soon { max-width: 100%; padding-bottom: .5em; display: flex; align-items: center; gap: .35em; font-weight: 600; line-height: 1.15; white-space: nowrap; }
+  .soon .glyph { font-size: 1.2em; }
+
   /* Days or hours, next to each other or one under another. */
   .strip { display: flex; gap: 1em; }
   .spread .strip { flex: 1; justify-content: space-around; }
@@ -118,6 +122,9 @@ const css = `
   .page .hero .temp { font-size: 3.6em; }
   .page .hero .words { font-size: 1.1em; margin-top: .3em; }
   .page .notice { margin: 0; padding: .5em .9em; border-radius: .6em; background: var(--field); }
+  .page .coming { display: flex; align-items: center; gap: .6em; font-size: 1.05em; font-weight: 600; line-height: 1.2; }
+  .page .coming .glyph { font-size: 1.5em; }
+  .page .coming small { display: block; font-weight: 400; color: var(--dim); font-size: .8em; }
   .page .summary { margin: 0; font-size: 1.05em; color: inherit; text-wrap: wrap; }
   .page .facts { display: grid; gap: .6em 1em; }
   .page .facts > div { display: flex; align-items: center; gap: .6em; min-width: 0; line-height: 1.2; }
@@ -143,6 +150,7 @@ const css = `
   .week > div { display: grid; grid-template-columns: 4.6em 1.7em 6.2em 2.3em minmax(0, 1fr) 2.3em; align-items: center; gap: .5em; min-height: 1.7em; }
   .week .glyph { font-size: 1.4em; }
   .week .rough { opacity: .68; }
+  .week .ice { grid-column: 3 / -1; margin-top: -.35em; font-size: .82em; color: var(--accent); }
   .week .wet { color: var(--accent); font-size: .82em; white-space: nowrap; }
   .num { text-align: right; }
   .track { position: relative; height: .4em; border-radius: .4em; background: var(--line); }
@@ -313,6 +321,10 @@ export function reader(units) {
     speed: (kmh) => `${speedOf(kmh)} ${perHour}`,
     /** Wind to gusts, like "18–38 km/h", or one number when there are no gusts to speak of. */
     speeds: (wind, gust) => `${speedOf(wind)}${speedOf(gust ?? 0) > speedOf(wind) ? `\u2013${speedOf(gust)}` : ""} ${perHour}`,
+    /** Freezing rain, where a little counts. */
+    ice: (mm) => (us ? `${Math.max(0.01, Math.round((mm / 25.4) * 100) / 100)} in` : `${mm < 2 ? Math.max(0.1, Math.round(mm * 10) / 10) : round(mm)} mm`),
+    /** How close something is, rounded up. */
+    within: (km) => (us ? `${Math.ceil(km / 1.609)} mi` : `${km} km`),
     /** What's expected in a day: "4 cm" of snow, or "8 mm" of rain; empty when it's next to nothing. */
     amount: ({ snow, rain }) => (snow >= 0.5 ? (us ? inches(snow / 2.54) : `${round(snow)} cm`) : rain >= 1 ? (us ? inches(rain / 25.4) : `${round(rain)} mm`) : ""),
   };
@@ -336,7 +348,7 @@ export function whole(w) {
 const wind = (now, read) => now.wind != null && read.speeds(now.wind, now.gust);
 
 const isWet = (icon) => icon === "rain" || icon === "snow" || icon === "storm";
-const kindOf = (h) => (h.icon === "snow" ? "Snow" : h.icon === "storm" ? "Storms" : h.icon === "rain" ? "Rain" : h.temp <= 0 ? "Snow" : "Rain");
+const kindOf = (h) => (h.ice ? "Freezing rain" : h.icon === "snow" ? "Snow" : h.icon === "storm" ? "Storms" : h.icon === "rain" ? "Rain" : h.temp <= 0 ? "Snow" : "Rain");
 
 /** Whether what falls is snow, from what's expected and how cold it is now. */
 const isSnowy = ({ snow, rain }, temp) => snow >= 0.5 || (temp <= 0 && rain < 1);
@@ -347,6 +359,35 @@ const madeAt = (w) => write(w.now.time, { weekday: "short", hour: "numeric", min
 /** What time it is there. That's when the forecast was made, except when it's an old one. */
 const clockThere = (w, now = Date.now()) => (isOld(w, now) ? new Date(Date.parse(`${w.now.time}:00Z`) + now - w.at).toISOString().slice(0, 16) : w.now.time);
 const EVENING = 18;
+
+const MINUTE = 60_000;
+/**
+ * What's about to happen or close by, the most urgent first: { kind, icon, forms }, with `forms` the words for it from long to short. `kind` stays
+ * the same while only the time in the words changes. It all counts from when the forecast was made, and ends by itself. An official warning comes
+ * before all of these, so with one the tiles have no room for them.
+ */
+export function coming(w, read, now = Date.now()) {
+  if (isOld(w, now)) return [];
+  const all = [], { lightning, soon, smoke } = w;
+  // People are told to stay inside for 30 minutes after the last thunder, so for as long it's worth a word.
+  if (lightning && now < lightning.at + 30 * MINUTE) all.push({ kind: "lightning", icon: "storm", forms: [`Lightning within ${read.within(lightning.within)}`, "Lightning nearby", "Lightning"] });
+  const spell = soon && now < soon.to && soon.spells.find((s) => now < s.from || (s.to && now < s.to));
+  if (spell) {
+    const { what, from, to } = spell, icon = what === "Snow" ? "flake" : "drop";
+    if (now < from) {
+      const minutes = Math.ceil((from - now) / MINUTE);
+      all.push({ kind: `starts ${what}`, icon, forms: [`${what} starts in ${minutes} min`, `${what} in ${minutes} min`, `In ${minutes} min`] });
+    } else {
+      // Nobody can say it to the minute.
+      const near = 5 * MINUTE, clock = clockOf(new Date(Math.round((Date.parse(`${spell.ends}:00Z`)) / near) * near).toISOString().slice(0, 16));
+      all.push({ kind: `stops ${what}`, icon, forms: [`${what} stops around ${clock}`, `${what} until ${clock}`, `Until ${clock}`] });
+    }
+  }
+  if (smoke) all.push({ kind: "smoke", icon: "fog", forms: ["Heavy smoke outside", "Heavy smoke", "Smoke"] });
+  return all;
+}
+/** Whether it's about rain or snow in the next hour. */
+const isNext = ({ kind }) => /^st(arts|ops) /.test(kind);
 
 /**
  * What the compact view says about today, and `count` days after it. It goes by what time it is at the place, not by
@@ -383,6 +424,8 @@ export function summarize(w, read) {
   };
   const sum = (key) => next.reduce((n, h) => n + h[key], 0);
   const ahead = { rain: sum("rain"), snow: sum("snow") };
+  const freezes = read.ice(next.reduce((n, h) => n + (h.ice ?? 0), 0));
+  const near = coming(w, read).some(isNext); // the minutes know better than the hours
   const amount = read.amount(ahead);
   const about = amount ? `, about ${amount}` : "";
   const start = next.findIndex((h) => h.chance >= 60);
@@ -390,13 +433,18 @@ export function summarize(w, read) {
 
   if (isWet(w.now.icon) && !old) {
     const dry = next.findIndex((h, i) => i > 0 && h.chance < 30);
-    parts.push(`${w.now.condition} now${dry > 0 ? `, easing around ${at(next[dry])}` : ""}.`);
+    parts.push(`${w.now.condition} now${dry > 0 && !near ? `, easing around ${at(next[dry])}` : ""}.`);
     if (amount) parts.push(`About ${amount} still to come.`);
-  } else if (start >= 0) parts.push(`${kindOf(next[start])} likely ${start === 0 ? "any time now" : `from ${at(next[start])}`}${about}.`);
+  } else if (start >= 0) parts.push(`${kindOf(next[start])} likely ${start === 0 ? "any time now" : `from ${at(next[start])}`}${next[start].ice ? `, about ${freezes}` : about}.`);
   else if (best.chance >= 30) parts.push(`A ${Math.round(best.chance)}% chance of ${kindOf(best).toLowerCase()} around ${at(best)}${about}.`);
+  else if (near) ; // that's said already
   else if (amount) parts.push(`A little ${ahead.snow >= 0.5 ? "snow" : "rain"} is possible${about}.`);
   else parts.push(`No rain or snow expected in the next ${HOURS_AHEAD} hours.`);
 
+  // Ice on its own, also when it's a part of a long spell of rain.
+  const icy = next.find((h) => h.ice), told = isWet(w.now.icon) && !old ? /freezing/i.test(w.now.condition) : start >= 0 && next[start].ice;
+  if (icy && !told) parts.push(`Freezing rain ${icy === next[0] ? "likely any time now" : `from ${at(icy)}`}, about ${freezes}.`);
+  else if (icy && isWet(w.now.icon) && ahead.rain >= next.reduce((n, h) => n + (h.ice ?? 0), 0) + 1) parts.push(`About ${freezes} of it freezing.`);
   if (old) return parts.join(" ");
   if (w.now.feels <= -20) parts.push("Very cold with the wind, so cover up.");
   else if (w.now.feels >= 35) parts.push("Very hot and humid, so keep cool.");
@@ -474,6 +522,31 @@ function since(tile, w, { cell }, scale) {
   }
 }
 
+/**
+ * One line under everything with the most urgent of what's coming, in the longest words that fit. Nothing where none do. Gives what keeps its
+ * words right as time goes by, and says whether it still could.
+ */
+function soonLine(tile, first, { rows, cell }, scale) {
+  const words = make("span"), line = make("div", "soon", glyph(first.icon), words);
+  tile.append(line);
+  const most = Math.max(10, Math.min(cell * Math.max(0.28, Math.min(0.4, rows * 0.06)) * scale, cell * rows * 0.16)), least = Math.min(most, Math.max(cell * 0.2 * Math.min(1, scale), 9));
+  let form = -1;
+  for (const [i, text] of first.forms.entries()) {
+    words.textContent = text;
+    for (let size = most; form < 0 && size > least * 0.94; size *= 0.94) {
+      line.style.fontSize = `${Math.max(size, least)}px`;
+      if (line.scrollWidth <= tile.clientWidth * 0.9) form = i;
+    }
+    if (form >= 0) break;
+  }
+  if (form < 0) line.remove();
+  return (again) => {
+    if (again?.kind !== first.kind) return false;
+    words.textContent = again.forms[form] ?? "";
+    return true;
+  };
+}
+
 /** Days or hours next to each other: a name, a picture, and a few lines. */
 const strip = (items) => make("div", "strip", ...items.map(({ name, icon, lines }) => make("div", "", make("span", "", name), glyph(icon), ...lines)));
 /** The same below each other, in columns. `columns` is how many lines each has, and "bar" is one that takes the room that's left. */
@@ -509,7 +582,9 @@ function now(box, w, { cols, rows, cell }, name, read, letters) {
     };
     const sentence = (wide) => {
       if (!summary) return null;
-      const p = make("div", "summary", summarize(w, read));
+      const text = summarize(w, read);
+      if (!text) return null;
+      const p = make("div", "summary", text);
       p.style.maxWidth = `${wide}em`;
       return p;
     };
@@ -533,7 +608,7 @@ function now(box, w, { cols, rows, cell }, name, read, letters) {
     });
   };
   settle(box, (scale) => [
-    { least: least * 1.15, ways: ways({ count: 6, summary: true, big: 4 }) },
+    ...(letters.next ? [] : [{ least: least * 1.15, ways: ways({ count: 6, summary: true, big: 4 }) }]),
     { least: least * 1.1, ways: ways({ count: 6, big: 4 }) },
     { least: least * 1.1, ways: ways({ count: 3, big: 3.5 }) },
     { least: least * 1.05, ways: ways({ count: 1 }) },
@@ -566,7 +641,7 @@ function days(box, w, { cols, rows, cell }, name, read, letters) {
   const least = readable(cell);
   const choicesFor = (scale) => {
     const room = Math.floor((wide ? box.clientWidth : box.clientHeight) / (least * Math.min(scale, 1) * (wide ? 2.6 : 1.45)));
-    const most = Math.min(wide && rows >= 4 && scale >= 1 ? 5 : 10, w.days.length - from, room);
+    const most = Math.min(wide && rows >= 4 && scale >= 1 ? 5 : 10, w.days.length - from, Math.max(1, room));
     return downTo(most, Math.min(most, scale > 1 ? 1 : 2)).flatMap((n) => {
       // With five days, larger letters come before more of them. A narrow tile can't have those anyway.
       const large = least * (n <= 3 || cols <= 3 ? 1 : wide && rows >= 4 ? 1.25 : n <= 5 ? 1 : cols <= 5 || rows <= 2 ? 1.05 : wide ? 1.35 : 1.2);
@@ -696,7 +771,7 @@ function hours(box, w, shape, name, read, letters) {
     const room = rows / Math.min(n, 1);
     const area = make("div", "chart");
     const top = make("div", "row", hero(w, read), make("span", "place", name), make("span", "", w.now.condition), highLow(w.days[0], read));
-    const more = [room >= 5 && make("div", "summary", summarize(w, read)), room >= 6 && chartKey()].filter(Boolean);
+    const more = [room >= 5 && !letters.next && make("div", "summary", summarize(w, read)), room >= 6 && chartKey()].filter(Boolean);
     const tile = make("div", "chart-tile", make("div", "head", top, ...more), area);
     tile.style.fontSize = `${words * n}px`;
     box.replaceChildren(tile);
@@ -729,13 +804,43 @@ function hourly(box, w, { cols, rows, cell }, name, read, letters, usual) {
   const dry = (items) => items.map((x) => ({ ...x, lines: x.lines.slice(0, 1) }));
   const head = () => withNow && down(make("span", "place", name), hero(w, read));
   return settle(box, (scale) => {
-    const most = Math.min(12, w.hours.length, Math.floor((wide ? box.clientWidth : box.clientHeight) / (least * Math.min(scale, 1) * (wide ? 2.6 : 1.45))));
+    const most = Math.min(12, w.hours.length, Math.max(1, Math.floor((wide ? box.clientWidth : box.clientHeight) / (least * Math.min(scale, 1) * (wide ? 2.6 : 1.45)))));
     return downTo(most, Math.min(most, scale > 1 ? 2 : 3)).flatMap((n) => {
       const large = n > 5 ? least * 1.1 : least;
       const items = some(n), wet = items.some((x) => x.lines[1].textContent.trim());
       return [wet && items, dry(items)].filter(Boolean).map((items) => ({ least: large, ways: [() => (wide ? across(head(), strip(items)) : down(head(), list(items)))] }));
     });
   }, cell * 0.42, letters, 5, usual);
+}
+
+/** How hard it falls, in mm of water an hour, for the lines in the chart of the next hour. */
+const HARD = [["Light", 2.5], ["Medium", 10], ["Heavy", 50]];
+
+/**
+ * The next hour, from now on: how hard it falls, minute by minute. Each third is one step harder, so a drizzle can be seen next to a downpour.
+ * `f` is the size of the text in pixels.
+ */
+function hourChart(w, width, height, f, label, now = Date.now()) {
+  const { from, to, spells, rates } = w.soon, [left, bottom, top] = [f * 4.2, height - f * 1.5, f * 0.2];
+  const x = (t) => left + ((t - now) / (to - now)) * (width - left);
+  const y = (rate) => {
+    const i = HARD.findIndex(([, most]) => rate <= most), step = i < 0 ? HARD.length - 1 : i, low = step ? HARD[step - 1][1] : 0;
+    return bottom - ((step + Math.min(1, (rate - low) / (HARD[step][1] - low))) / HARD.length) * (bottom - top);
+  };
+  const points = rates.map((rate, i) => [from + i * MINUTE, rate]).filter(([t]) => t >= now - MINUTE).map(([t, rate]) => `${Math.max(left, x(t)).toFixed(1)},${y(rate).toFixed(1)}`);
+  const text = (tx, ty, words, anchor) => `<text class="quiet" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" font-size="${(f * 0.85).toFixed(1)}" style="text-anchor:${anchor}">${words}</text>`;
+  // The place's own clock, at every quarter of an hour.
+  const local = Date.parse(`${spells[0].begins}:00Z`) - spells[0].from, quarter = 15 * MINUTE, ticks = [];
+  for (let t = Math.ceil((now + local) / quarter) * quarter - local; t <= to; t += quarter) if (x(t) > left + f * 3.6 && x(t) < width - f * 1.6) ticks.push([x(t), clockOf(new Date(t + local).toISOString().slice(0, 16))]);
+  const box = document.createElement("template");
+  box.innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">
+    ${HARD.map(([name, most], i) => `<line x1="${left}" x2="${width}" y1="${y(most).toFixed(1)}" y2="${y(most).toFixed(1)}" stroke="var(--line)" stroke-width="1"/>${text(0, bottom - ((i + 0.5) / HARD.length) * (bottom - top) + f * 0.3, name, "start")}`).join("")}
+    <polygon points="${left},${bottom} ${points.join(" ")} ${width},${bottom}" fill="var(--accent)"/>
+    <line x1="${left}" x2="${width}" y1="${bottom}" y2="${bottom}" stroke="var(--dim)" stroke-width="1"/>
+    ${text(left, height - f * 0.3, "Now", "start")}${ticks.map(([tx, words]) => text(tx, height - f * 0.3, words, "middle")).join("")}
+  </svg>`;
+  box.content.firstChild.setAttribute("aria-label", `Next hour. ${label}`);
+  return box.content.firstChild;
 }
 
 const chartKey = () => make("div", "key", make("span", "", make("i"), "Temperature"), make("span", "", make("i", "feels"), "Feels like"), make("span", "", make("i", "wet"), "Chance of rain or snow"));
@@ -766,6 +871,7 @@ function page(el, w, frame, name, read, opened) {
     w.now.humidity != null ? fact("drop", `${Math.round(w.now.humidity)}%`, "Humidity") : null,
     today.uv >= 1 ? fact("uv", String(Math.round(today.uv)), "UV index") : null,
     w.air !== null ? fact("leaf", String(Math.round(w.air)), `Air: ${airWords(w.air).toLowerCase()}`) : null,
+    coming(w, read).some((c) => c.kind === "smoke") ? fact("fog", `${w.smoke} \u00b5g/m\u00b3`, "Heavy smoke") : null,
     today.sunrise && today.sunset ? fact("sunrise", clockOf(today.sunrise), `Sunset ${clockOf(today.sunset)}`) : null);
 
   const area = make("div", "chart");
@@ -786,7 +892,7 @@ function page(el, w, frame, name, read, opened) {
     }
     const day = make("span", "", i === 0 ? "Today" : weekday(d.date), i ? make("span", "dim", ` ${Number(d.date.slice(8))}`) : "");
     const amount = read.amount(d);
-    return make("div", i > 7 ? "rough" : "", day, glyph(d.icon), make("span", "wet", [d.chance >= 20 ? `${Math.round(d.chance)}%` : "", amount].filter(Boolean).join(", ")), make("span", "num dim", read.temp(d.low)), track, make("span", "num", read.temp(d.high)));
+    return make("div", i > 7 ? "rough" : "", day, glyph(d.icon), make("span", "wet", [d.chance >= 20 ? `${Math.round(d.chance)}%` : "", amount].filter(Boolean).join(", ")), make("span", "num dim", read.temp(d.low)), track, make("span", "num", read.temp(d.high)), d.ice ? make("span", "ice", `Freezing rain, about ${read.ice(d.ice)}`) : null);
   })));
 
   const old = isOld(w);
@@ -794,7 +900,14 @@ function page(el, w, frame, name, read, opened) {
   const updated = w.at && !old ? `Updated ${new Date(w.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. ` : "";
   const top = make("div", "top", back, make("h1", "show", name));
   const foot = make("div", "foot", `${updated}${w.alertsChecked ? "" : "Couldn't check for alerts just now. "}Days past a week are a rough guide. Forecast from ${w.by === "own" ? "Pirate Weather" : "Open-Meteo.com"}, alerts from Environment and Climate Change Canada.`);
-  const first = [notice, make("div", "main", main, facts), ...alerts, make("p", "summary", summarize(w, read)), next].filter(Boolean);
+  // What's coming has its words kept right as time goes by. When something else is coming, the page is drawn again.
+  const lines = coming(w, read).filter((c) => c.kind !== "smoke").map((c) => {
+    const words = make("span", "", c.forms[0]), falling = isNext(c) && make("div", "chart");
+    const line = make("div", "coming", glyph(c.icon), make("div", "", words, c.kind === "lightning" && make("small", "", "Seen from satellites. They can be late or miss some, so go by the sky and official warnings.")));
+    return { ...c, words, falling, el: falling ? make("section", "", make("h2", "", "Next hour"), line, falling) : line };
+  });
+  const sentence = summarize(w, read);
+  const first = [notice, make("div", "main", main, facts), ...alerts, ...lines.map((l) => l.el), sentence && make("p", "summary", sentence), next].filter(Boolean);
   const box = make("div", `page${wide ? " wide" : half ? " half" : ""}`, top, ...(wide ? [make("div", "col", ...first), make("div", "col", week)] : [...first, week]), foot);
   box.style.fontSize = `${size}px`;
   el.append(box);
@@ -802,6 +915,16 @@ function page(el, w, frame, name, read, opened) {
   // The chart takes what room is left, so the page fills the screen.
   const spare = Math.min(3 * cell, Math.max(0, (rows - 0.2) * cell - box.offsetHeight - size * 8));
   if (next) area.append(chart(w, area.clientWidth, size * 8 + (wide ? 0 : spare), size * 0.95, read, { feels: true }));
+  const drawHour = () => { for (const l of lines) if (l.falling) l.falling.replaceChildren(hourChart(w, l.falling.clientWidth, size * 5.5, size * 0.95, l.words.textContent)); };
+  drawHour();
+  return () => {
+    const again = coming(w, read).filter((c) => c.kind !== "smoke");
+    if (again.map((c) => c.kind).join() !== lines.map((c) => c.kind).join()) return false;
+    const changed = lines.filter((l, i) => l.words.textContent !== again[i].forms[0]);
+    lines.forEach((l, i) => { if (changed.includes(l)) l.words.textContent = again[i].forms[0]; });
+    if (changed.length) drawHour();
+    return true;
+  };
 }
 
 function note(el, icon, ...words) {
@@ -836,6 +959,7 @@ export function mount(el, frame) {
   let error = null;
   let retry;
   let gone = false;
+  let still; // keeps what's about to happen right, and says no when it's something else by now
 
   /** What's wrong, and what to do about it, each on its own. */
   const problem = () => (error ?? "Getting the weather…").split(/(?<=\.) /).map((t) => t.replace(/\.$/, ""));
@@ -845,8 +969,9 @@ export function mount(el, frame) {
     const root = make("div");
     root.style.height = full ? "auto" : "100%";
     el.replaceChildren(make("style", "", css), root);
+    still = undefined;
     if (full) {
-      if (data) return page(root, data, frame, name, read, opened);
+      if (data) return void (still = page(root, data, frame, name, read, opened));
       const box = make("div", "page");
       box.style.fontSize = matchMedia("(pointer: coarse)").matches ? `${Math.max(frame.cell * 0.3, 15)}px` : `${frame.cell * 0.3}px`;
       const back = make("button", "back", glyph("back"), "Back");
@@ -863,10 +988,16 @@ export function mount(el, frame) {
     tile.append(room);
     root.append(tile);
     if (data) {
-      tile.setAttribute("aria-label", `${name}: ${read.temp(data.now.temp)}, ${data.now.condition}${data.alerts.length ? `, ${data.alerts[0].title}` : ""}. Open the forecast`);
+      const first = data.alerts.length ? undefined : coming(data, read)[0];
+      tile.setAttribute("aria-label", `${name}: ${read.temp(data.now.temp)}, ${data.now.condition}${data.alerts.length ? `, ${data.alerts[0].title}` : first ? `, ${first.forms[0]}` : ""}. Open the forecast`);
       if (view !== "compact" && isOld(data)) since(tile, data, frame, scale); // compact says so itself
+      const line = first && soonLine(tile, first, frame, scale);
+      still = () => {
+        const again = data.alerts.length ? undefined : coming(data, read)[0];
+        return line ? line(again) : !again;
+      };
       const bar = warn(tile, data, frame);
-      return { now, days, hours, compact }[view](room, data, frame, name, read, { scale, bar });
+      return { now, days, hours, compact }[view](room, data, frame, name, read, { scale, bar, next: !!first && isNext(first) });
     }
     const letters = { scale, bar: () => {} };
     if (place) say(room, frame, letters, "cloud", ...problem());
@@ -897,9 +1028,12 @@ export function mount(el, frame) {
   // The compact view goes by the time: evening and midnight also come when there's no new forecast.
   const clock = view === "compact" ? setInterval(draw, 10 * 60_000) : undefined;
 
+  const minutes = setInterval(() => { if (still && !still()) draw(); }, 15_000);
+
   return () => {
     gone = true;
     clearTimeout(retry);
+    clearInterval(minutes);
     clearInterval(clock);
   };
 }

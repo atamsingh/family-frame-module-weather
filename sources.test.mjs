@@ -108,8 +108,8 @@ test("with a key Pirate Weather is asked, and nobody else, in time for the month
   const w = await tile();
   assert.deepEqual([w.by, w.now.temp, w.air, w.hours.length, w.days.length, count(OPEN), count(AIR)], ["own", 1.24, 42, 25, 8, 0, 0]);
   for (let i = 0; i < 144; i++) { await later(10); await tile(); }
-  assert.ok(count(OWN) <= 73, `${count(OWN)} in a day`);
-  // More places than the key is good for every 20 minutes.
+  assert.equal(count(OWN), 145); // every 10 minutes
+  // More places than the key is good for every 10 minutes.
   asked = [];
   const places = Array.from({ length: 8 }, (_, i) => `5${i}.5,0.1`);
   for (let i = 0; i < 144; i++) { await later(10); await Promise.all(places.map((p) => tile(p, `Town ${p}`))); }
@@ -134,7 +134,7 @@ for (const how of ["header", "path", "neither"]) for (const k of [KEY, ODD]) tes
   assert.deepEqual(ways(), how === "header" ? ["header"] : ["header", "path"]);
   // From then on it's one request, also for another place.
   if (how !== "neither") {
-    await later(20);
+    await later(10);
     await tile("1,1", "Elsewhere");
     assert.deepEqual(ways().slice(how === "header" ? 1 : 2), [how, how]);
   }
@@ -177,7 +177,7 @@ test("a service that starts taking the key the other way is followed, and a new 
   act[OWN] = takes("path");
   await tile();
   [asked, act[OWN]] = [[], takes("header")];
-  await later(20);
+  await later(10);
   assert.deepEqual([ways(), (await tile()).by], [["path", "header"], "own"]);
   act[OWN] = takes("path");
   await later(20);

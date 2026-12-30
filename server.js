@@ -8,6 +8,7 @@
 //   they send it along. It's for assistants, who also ask when no screen is on.
 // - `forecast:<place>`: the last good forecast, for after a restart. Once an hour at most, because writing one every few minutes would
 //   keep a free database from ever sleeping.
+// - `requests`: how many the key was used for this month.
 
 const EVERY = 10 * 60_000; // how often forecasts are fetched again
 const FRESH = 15 * 60_000; // older than this, whoever asks waits for a new one
@@ -16,15 +17,20 @@ const PAUSE = 60_000; // after a failure
 const MOST = 40; // places at once
 const HOURS = 25; // how many the views get
 const KNOWN_HOURS = 72; // and how many are kept, so an old forecast still has some
-const HOUR = 60 * 60_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const SAVED = HOUR; // how old the saved forecast gets before a newer one takes its place
 const LONGEST = HOUR; // between tries after a service said no
 const SHOWN = 15 * 60_000; // every tile asks at least once in this time, so one that didn't has gone from the wall
 const OLD = 2 * 60 * 60_000; // a forecast nobody could renew for this long no longer says what it's like now
 
-// A free key is good for 10,000 requests a month, 322 a day. Four places every 20 minutes are 288.
-const KEY_EVERY = 20 * 60_000;
-const KEY_EACH = 5 * 60_000; // with more places, this much for each
+// A free key is good for 10,000 requests a month, 322 a day. Two places every 10 minutes are 288, and so are four every 20. The rest is for
+// restarts and for places that assistants ask about.
+const KEY_MONTH = 10_000;
+const KEY_SPARE = 1000;
+const KEY_EACH = 5 * 60_000; // how long each place takes up
+const KEY_SLOWEST = 6 * HOUR; // when there's next to nothing left
+const KEY_AHEAD = 20; // counted before they're made, so a crash forgets none, and it isn't saved each time
 
 const OWN = "https://api.pirateweather.net/forecast";
 const FORECAST = "https://api.open-meteo.com/v1/forecast";
@@ -51,7 +57,7 @@ class Refused extends Trouble {
  * The answer as JSON, or null when there's none. With `key` it's a service of the family's own: the key is in the address when `inPath`,
  * and in a header otherwise. So an address is never told to anyone, only its host.
  */
-async function get(url, params = {}, { key, inPath, seconds = 15 } = {}) {
+async function get(url, params = {}, { key, inPath, seconds = 15, heard } = {}) {
   const host = new URL(url).host;
   let r;
   try {
@@ -62,6 +68,7 @@ async function get(url, params = {}, { key, inPath, seconds = 15 } = {}) {
   } catch (e) {
     throw new Trouble(`${host} ${e?.name === "TimeoutError" ? "took too long" : "couldn't be reached"}`);
   }
+  heard?.(r);
   if (r.status === 404) return null;
   if ([401, 403, 429].includes(r.status)) {
     // Open-Meteo says which limit it was. That's for the log.
@@ -82,7 +89,11 @@ async function readJson(r) {
 }
 
 /** What the clock says at a place, like 2027-01-12T14:05. */
-const there = (moment, zone) => new Date(moment).toLocaleString("sv-SE", { timeZone: zone }).slice(0, 16).replace(" ", "T");
+const clocks = new Map(); // making one takes long, and a forecast needs it hundreds of times
+const there = (moment, zone) => {
+  if (!clocks.has(zone)) clocks.set(zone, new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short", timeStyle: "short" }));
+  return clocks.get(zone).format(moment).replace(" ", "T");
+};
 
 // ---- places
 
@@ -197,7 +208,10 @@ const CODES = {
   flurries: 71, "light-snow": 71, snow: 73, "heavy-snow": 75, thunderstorm: 95, hail: 95,
 };
 const SLEET = ["rain", "Sleet"];
-const OTHERS = { sleet: SLEET, "very-light-sleet": SLEET, "light-sleet": SLEET, "heavy-sleet": SLEET, mixed: ["snow", "Rain and snow"], haze: ["fog", "Haze"], smoke: ["fog", "Smoke"] };
+const FREEZING = ["rain", "Freezing rain"];
+const OTHERS = {
+  "freezing-drizzle": ["rain", "Freezing drizzle"], "light-freezing-rain": FREEZING, "freezing-rain": FREEZING, "heavy-freezing-rain": FREEZING, sleet: SLEET, "very-light-sleet": SLEET, "light-sleet": SLEET, "heavy-sleet": SLEET, mixed: ["snow", "Rain and snow"], haze: ["fog", "Haze"], smoke: ["fog", "Smoke"],
+};
 
 function picture({ icon = "", cloudCover, precipType }, day) {
   const [, name, when] = /^(.*?)(?:-(day|night))?$/.exec(icon);
@@ -206,10 +220,77 @@ function picture({ icon = "", cloudCover, precipType }, day) {
   return describe(name === "precipitation" ? (precipType === "snow" ? 73 : 63) : CODES[name] ?? clouds, when ? when === "day" : day);
 }
 
-/** Pirate Weather's answer (version 2, in "ca" units) in the same shape. What it doesn't know is -999, or not there. */
-export function shapeOwn(d) {
+/** A number, or null for what Pirate Weather doesn't know: that's -999, or not there. */
+const num = (v) => (typeof v === "number" && v > -900 ? v : null);
+
+const FALLS = { rain: "Rain", snow: "Snow", ice: "Freezing rain", sleet: "Sleet", mixed: "Rain or snow" };
+const DRIZZLE = 0.25; // mm an hour, as water: less isn't worth a word. Pirate Weather itself calls everything under 0.4 very light.
+const STILL = 0.1; // but what was said already stays until there's less than this, so an answer doesn't come and go
+
+/**
+ * The next hour, when something falls in it: `spells` of { what, from, to, begins, ends }, with `to` null for one that's still going when the
+ * minutes end, and `rates` in mm an hour for each minute since `from`. Only from a radar, or a model with an answer for every 15 minutes: any other
+ * one has hours or more between its numbers, and says nothing about minutes. `last` is the forecast before this.
+ */
+export function soonOf(d, last) {
+  const sources = d.flags?.sources, minutes = d.minutely?.data;
+  if (!Array.isArray(sources) || !Array.isArray(minutes)) return null;
+  // The chance comes from slower models, also where a radar sees what falls. So with a radar, it's enough that they think it possible.
+  const least = sources.includes("librewxr") ? 0.3 : sources.includes("hrrrsubh") ? 0.6 : null;
+  if (least === null) return null;
+  const rows = [];
+  for (const m of minutes) {
+    const [time, rate, chance] = [m?.time, m?.precipIntensity, m?.precipProbability].map(num), what = m?.precipType;
+    if (time === null || rate === null || chance === null || (what !== "none" && !FALLS[what]) || (rows.length && time !== rows.at(-1).time + 60)) break;
+    rows.push({ time, rate: what === "none" ? 0 : rate, chance, what });
+  }
+  if (rows.length < 30) return null;
+
+  const said = (t) => (last?.soon?.spells ?? []).some((s) => t >= s.from - 5 * MINUTE && t < (s.to ?? last.soon.to + 15 * MINUTE) + 5 * MINUTE);
+  const wet = rows.map(({ time, rate, chance }) => (said(time * 1000) ? rate >= STILL && chance >= least - 0.1 : rate >= DRIZZLE && chance >= least));
+  /** Stretches of one or the other: [wet, first, after the last]. */
+  const runs = () => wet.reduce((all, w, i) => (all.at(-1)?.[0] === w ? (all.at(-1)[2] = i + 1) : all.push([w, i, i + 1]), all), []);
+  const change = (which) => { for (const [w, a, b] of runs()) if (which(w, b - a, a, b)) wet.fill(!w, a, b); };
+  const going = (a) => a === 0 && said(rows[0].time * 1000);
+  change((w, long, a, b) => !w && long <= 2 && a > 0 && b < rows.length);
+  change((w, long, a) => w && long < 5 && !going(a)); // a stray minute or two
+  change((w, long, a, b) => !w && long < 10 && b < rows.length && (a > 0 || going(a))); // a short break
+  // Whether it really stops is only clear after a while without.
+  change((w, long, a, b) => !w && long < 10 && a > 0 && b === rows.length);
+
+  const at = (i) => rows[i].time * 1000, clock = (t) => there(t, d.timezone);
+  const spells = runs().filter(([w]) => w).map(([, a, b]) => {
+    const sums = {};
+    for (const r of rows.slice(a, b)) if (r.what !== "none") sums[r.what] = (sums[r.what] ?? 0) + r.rate;
+    const [what] = Object.entries(sums).sort((x, y) => y[1] - x[1])[0] ?? ["rain"], to = b < rows.length ? at(b) : null;
+    return { what: FALLS[what], from: at(a), to, begins: clock(at(a)), ends: to && clock(to) };
+  });
+  return spells.length ? { from: at(0), to: at(rows.length - 1) + MINUTE, spells, rates: rows.map((r) => Math.round(r.rate * 100) / 100) } : null;
+}
+
+/**
+ * Lightning close by, seen from satellites: { within, at }, in kilometres. `lightningCount` counts strikes within 15 km, and nothing else.
+ * `nearestStormDistance` is from those strikes too when there are any that close, and otherwise often from a model's rain. So it only counts
+ * with the first. It goes by squares of about 4 km, so it's told in steps, rounded up.
+ */
+function lightningOf(c) {
+  if (!(num(c.lightningCount) > 0)) return null;
+  const far = num(c.nearestStormDistance);
+  return { within: far === null || far < 0 ? 15 : Math.min(15, Math.ceil((far + 3) / 5) * 5), at: c.time * 1000 };
+}
+
+/**
+ * Smoke near the ground, in micrograms in a cubic metre, when there's a lot: from 55.5 fine particles are "unhealthy" for everyone in the US
+ * air quality index. Outside North America it's a rough estimate, so the air has to be poor as well.
+ */
+function smokeOf(c, air, last) {
+  const smoke = num(c.smoke);
+  return smoke >= (last?.smoke ? 45 : 55.5) && (air === null || air > (last?.smoke ? 90 : 100)) ? Math.round(smoke) : null;
+}
+
+/** Pirate Weather's answer (version 2, in "ca" units) in the same shape. `last` is the forecast before it. */
+export function shapeOwn(d, last) {
   const { currently: c, timezone: zone } = d;
-  const num = (v) => (typeof v === "number" && v > -900 ? v : null);
   const round = (v) => Math.round(v * 100) / 100;
   const percent = (v) => (num(v) === null ? null : Math.round(v * 100));
   const at = (seconds) => there(seconds * 1000, zone);
@@ -219,13 +300,15 @@ export function shapeOwn(d) {
     const rain = num(x.liquidAccumulation) ?? (snowy ? 0 : all);
     return { rain: round((rain + (num(x.iceAccumulation) ?? 0)) * 10), snow: round(num(x.snowAccumulation) ?? (snowy ? all : 0)) };
   };
+  /** { ice }: freezing rain, in millimetres, if there's any. It's in the rain too. Sleet is counted with it, so only the kind of what falls tells them apart. */
+  const freezing = (x) => (x.precipType === "ice" && x.precipProbability >= 0.3 && x.iceAccumulation >= 0.01 ? { ice: round(x.iceAccumulation * 10) } : {});
   const time = at(c.time), sun = new Map();
   const days = d.daily.data.map((x) => {
     const date = at(x.time).slice(0, 10), [up, down] = [num(x.sunriseTime), num(x.sunsetTime)];
     if (up && down) sun.set(date, [up, down]);
     const [icon, condition] = picture(x, true);
     return {
-      date, icon, condition, low: num(x.temperatureMin), high: num(x.temperatureMax), chance: percent(x.precipProbability), ...falls(x),
+      date, icon, condition, low: num(x.temperatureMin), high: num(x.temperatureMax), chance: percent(x.precipProbability), ...falls(x), ...freezing(x),
       sunrise: up && down ? at(up) : `${date}T00:00`, sunset: up && down ? at(down) : `${date}T00:00`, uv: num(x.uvIndex), // midnight twice when it doesn't rise or set, as Open-Meteo does
     };
   }).filter((x) => x.low !== null && x.high !== null && x.date >= time.slice(0, 10));
@@ -236,11 +319,18 @@ export function shapeOwn(d) {
   };
   const hours = d.hourly.data.slice(0, KNOWN_HOURS).map((x) => {
     const temp = num(x.temperature);
-    return { time: at(x.time), temp, feels: num(x.apparentTemperature) ?? temp, chance: percent(x.precipProbability), ...falls(x), icon: picture(x, light(x.time))[0] };
+    return { time: at(x.time), temp, feels: num(x.apparentTemperature) ?? temp, chance: percent(x.precipProbability), ...falls(x), ...freezing(x), icon: picture(x, light(x.time))[0] };
   }).filter((x) => x.temp !== null && x.time.slice(0, 13) >= time.slice(0, 13));
+  // What's special is only there when there's something of it.
+  for (const day of days) {
+    const most = Math.max(day.ice ?? 0, hours.reduce((n, h) => n + (h.time.startsWith(day.date) ? h.ice ?? 0 : 0), 0));
+    if (most) day.ice = round(most);
+  }
+  const air = num(c.airQualityIndex) === null ? null : Math.round(c.airQualityIndex);
+  const more = Object.entries({ soon: soonOf(d, last), lightning: lightningOf(c), smoke: smokeOf(c, air, last) }).filter(([, v]) => v !== null);
   const [icon, condition] = picture(c, light(c.time)), temp = num(c.temperature) ?? hours[0].temp;
   return {
-    zone, hours, days, air: num(c.airQualityIndex) === null ? null : Math.round(c.airQualityIndex),
+    zone, hours, days, air, ...Object.fromEntries(more),
     now: { time, icon, condition, temp, feels: num(c.apparentTemperature) ?? temp, humidity: percent(c.humidity), wind: num(c.windSpeed), from: num(c.windBearing) === null ? null : compass(c.windBearing), gust: num(c.windGust) },
   };
 }
@@ -269,11 +359,13 @@ const SERVICES = {
   own: {
     name: "Pirate Weather",
     // Its documentation has the key in the address, and in one place in a header, with something else in the address. A header is more
-    // private, so that's tried first. Only a key that's refused both ways is wrong. `way.inPath` remembers which one it is.
-    ask: async (at, key, way) => {
+    // private, so that's tried first. Only a key that's refused both ways is wrong. `way.inPath` remembers which one it is, and
+    // `way.sent` and `way.heard` count.
+    ask: async (at, key, way, last) => {
       const by = async (inPath) => {
+        way.sent?.();
         try {
-          const answer = await get(`${OWN}/${inPath ? encodeURIComponent(key) : "key-in-header"}/${at.lat},${at.lon}`, { units: "ca", version: 2, icon: "pirate", aqiunits: "us", exclude: "minutely,alerts,flags" }, { key, inPath, seconds: 10 });
+          const answer = await get(`${OWN}/${inPath ? encodeURIComponent(key) : "key-in-header"}/${at.lat},${at.lon}`, { units: "ca", version: 2, icon: "pirate", aqiunits: "us", exclude: "alerts" }, { key, inPath, seconds: 10, heard: way.heard });
           way.inPath = inPath;
           return answer;
         } catch (e) {
@@ -285,7 +377,7 @@ const SERVICES = {
       return shapeOwn(await by(first).catch((e) => {
         if (e.why === "key") return by(!first);
         throw e;
-      }));
+      }), last);
     },
   },
   open: {
@@ -352,6 +444,16 @@ export function tell({ label, name, units }, data, { days = 3, hours = false } =
   const snow = (cm) => round(us ? cm / 2.54 : cm, 10);
   const { now } = data, time = there(Date.now(), data.zone), old = Date.now() - data.at > OLD;
   const ahead = data.hours.filter((h) => h.time.slice(0, 13) >= time.slice(0, 13)).slice(0, HOURS);
+  const coming = data.soon?.to > Date.now() ? data.soon.spells.filter((s) => (s.to ?? data.soon.to) > Date.now()).map((s) => ({
+    what: s.what.toLowerCase(), starts: s.from > Date.now() ? s.begins : undefined, stops: s.ends ?? undefined,
+  })).filter((s) => s.starts || s.stops) : [];
+  const freezing = ahead.reduce((all, h, i) => {
+    if (!h.ice) return all;
+    if (ahead[i - 1]?.ice) all.at(-1).amount += h.ice;
+    else all.push({ from: h.time, until: undefined, amount: h.ice });
+    all.at(-1).until = ahead[i + 1]?.time;
+    return all;
+  }, []).map((f) => ({ ...f, amount: rain(f.amount) || undefined }));
   return {
     place: label, called: name || undefined,
     units: us ? "°F, mph, inches" : "°C, km/h, rain in mm, snow in cm",
@@ -361,14 +463,21 @@ export function tell({ label, name, units }, data, { days = 3, hours = false } =
     },
     note: old ? "There's been no newer forecast since then." : undefined,
     days: data.days.filter((d) => d.date >= time.slice(0, 10)).slice(0, days).map((d) => ({
-      date: d.date, condition: d.condition, low: temp(d.low), high: temp(d.high), chance_percent: d.chance ?? undefined, rain: rain(d.rain), snow: snow(d.snow),
+      date: d.date, condition: d.condition, low: temp(d.low), high: temp(d.high), chance_percent: d.chance ?? undefined, rain: rain(d.rain), snow: snow(d.snow), ...(d.ice && { freezing_rain: rain(d.ice) }),
       uv: d.uv == null ? undefined : round(d.uv), sunrise: d.sunrise?.slice(11), sunset: d.sunset?.slice(11),
     })),
+    // These are only there when there's something to say.
+    next_hour: coming.length ? coming : undefined,
+    lightning: !old && data.lightning && Date.now() < data.lightning.at + 30 * MINUTE ? {
+      [us ? "within_miles" : "within_km"]: us ? Math.ceil(data.lightning.within / 1.609) : data.lightning.within, seen: there(data.lightning.at, data.zone),
+    } : undefined,
+    smoke_micrograms_per_m3: (!old && data.smoke) || undefined,
+    freezing_rain: freezing.length ? freezing : undefined,
     rain_and_snow: ahead.length ? spells(ahead, !old && ["rain", "snow", "storm"].includes(now.icon)).map((x) => ({
       what: x.what, now: x.now || undefined, from: x.now ? undefined : x.from, until: x.until, chance_percent: x.chance, rain: rain(x.rain) || undefined, snow: snow(x.snow) || undefined,
     })) : undefined,
     hours: hours ? ahead.map((h) => ({
-      time: h.time, temperature: temp(h.temp), feels_like: temp(h.feels ?? h.temp), chance_percent: h.chance ?? undefined, rain: rain(h.rain), snow: snow(h.snow),
+      time: h.time, temperature: temp(h.temp), feels_like: temp(h.feels ?? h.temp), chance_percent: h.chance ?? undefined, rain: rain(h.rain), snow: snow(h.snow), ...(h.ice && { freezing_rain: rain(h.ice) }),
     })) : undefined,
     alerts: data.canada ? going(data.alerts).map((a) => ({
       title: a.title, kind: a.kind, colour: a.colour, until: a.ends ? there(Date.parse(a.ends), data.zone) : undefined, text: a.text.length > 600 ? `${a.text.slice(0, 600)}…` : a.text,
@@ -393,7 +502,37 @@ export default function start(rails) {
   /** By service, since it last said no: { times, until, why }. A new key starts this file again, so it isn't kept waiting. */
   const refused = {};
   let source;
-  const way = {}; // how Pirate Weather takes the key
+
+  /**
+   * How much of the key's month is used. Pirate Weather says so with its answers, and that's what counts. Our own count is for when it doesn't: it
+   * goes by the calendar, since only they know when a month of theirs begins.
+   */
+  const used = { month: "", times: 0, saved: 0 };
+  let quota;
+  const thisMonth = () => new Date().toISOString().slice(0, 7);
+  const keepCount = (times) => {
+    used.saved = times;
+    rails.store.put("requests", { month: used.month, times }).catch((e) => console.error(`weather: saving the count: ${e.message}`));
+  };
+  let counted;
+  const readCount = () => (counted ??= rails.store.get("requests").then((before) => {
+    if (before?.month !== used.month || !Number.isFinite(before?.times)) return;
+    used.times += before.times;
+    used.saved = before.times;
+  }).catch((e) => console.error(`weather: ${e.message}`)));
+  const newMonth = () => { if (used.month !== thisMonth()) Object.assign(used, { month: thisMonth(), times: 0, saved: 0 }); };
+  newMonth();
+  const way = { // how Pirate Weather takes the key
+    sent: () => {
+      newMonth();
+      if (++used.times > used.saved) keepCount(used.times + KEY_AHEAD);
+    },
+    heard: (r) => {
+      if (r.status === 401 || r.status === 403) return void used.times--;
+      const [limit, left, seconds] = ["limit", "remaining", "reset"].map((k) => Number(r.headers.get(`ratelimit-${k}`) ?? NaN));
+      if (limit >= 1000 && left >= 0 && seconds > 0 && seconds <= 32 * 86_400) quota = { left, until: Date.now() + seconds * 1000 };
+    },
+  };
   /** The family's key. Someone who changes it has all of this start again. */
   let found;
   const ownKey = () => (found ??= Promise.resolve().then(() => rails.key?.("forecast")).then((k) => {
@@ -406,11 +545,11 @@ export default function start(rails) {
   }, () => void console.error("weather: the key couldn't be read")));
 
   /** Asks a service, unless it said no a short while ago. Each time it does, it's left alone for twice as long. */
-  const ask = async (id, at, key) => {
+  const ask = async (id, at, key, last) => {
     const { name, ask } = SERVICES[id], no = refused[id];
     if (!canAsk(id)) throw new Error(`${name} isn't asked yet`);
     try {
-      const answer = await ask(at, key, way);
+      const answer = await ask(at, key, way, last);
       if (id !== "air" && !(Number.isFinite(answer.now.temp) && answer.hours.length && answer.days.length)) throw new Error("incomplete");
       if (refused[id] === no) delete refused[id];
       return answer;
@@ -427,11 +566,11 @@ export default function start(rails) {
   };
 
   /** A new forecast, from the first service that has one. What only one of them knows never stands in the way of it. */
-  const weather = async (at) => {
+  const weather = async (at, last) => {
     const key = await ownKey(), air = () => ask("air", at).catch(() => null);
     for (const id of key ? ["own", "open"] : ["open"]) {
       try {
-        const [main, aside] = await Promise.all([ask(id, at, key), id === "open" ? air() : null]);
+        const [main, aside] = await Promise.all([ask(id, at, key, last), id === "open" ? air() : null]);
         if (source !== id) console.log(`weather: the forecast comes from ${SERVICES[id].name}`);
         source = id;
         return { ...main, air: main.air ?? aside ?? (id === "own" ? await air() : null), by: id };
@@ -443,13 +582,20 @@ export default function start(rails) {
   };
 
   let hasKey = false;
-  const ready = async () => { hasKey = !!(await ownKey()); };
+  const ready = async () => { if ((hasKey = !!(await ownKey()))) await readCount(); };
   /** Why there's nothing new, when it's something people can do or should know about. */
   const why = () => (refused.own ? WHY[refused.own.why] : refused.open && !hasKey ? WHY.busy : undefined);
   const canAsk = (id) => !(refused[id]?.until > Date.now());
 
-  /** How often a place gets a new forecast. A key has only so many requests a month. */
-  const often = () => (hasKey ? Math.max(KEY_EVERY, known.size * KEY_EACH) : EVERY);
+  /** How often a place gets a new forecast. A key has only so many requests a month, so what's left of them has to last. */
+  const often = () => {
+    if (!hasKey) return EVERY;
+    newMonth();
+    const now = new Date(), places = Math.max(1, [...known.values()].filter((k) => k.asked).length);
+    const { left, until } = quota?.until > now ? quota : { left: KEY_MONTH - used.times, until: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1) };
+    const each = left > 0 ? (until - now) / (left > KEY_SPARE ? left - KEY_SPARE : left) : Infinity;
+    return Math.min(KEY_SLOWEST, Math.max(EVERY, places * Math.max(KEY_EACH, each)));
+  };
   const isDue = (k) => !k.data || Date.now() - k.data.at > often() - 60_000 || (k.before && hasKey && k.data.by !== "own");
 
   // ---- the forecasts
@@ -460,7 +606,7 @@ export default function start(rails) {
     await Promise.all([k.ready, ready()]);
     const due = always || isDue(k);
     k.before = false;
-    const [main, alerts] = await Promise.allSettled([due ? weather(at) : null, alertsAt(at)]);
+    const [main, alerts] = await Promise.allSettled([due ? weather(at, k.data) : null, alertsAt(at)]);
     const last = k.data;
     if (main.status === "rejected") k.failed = Date.now();
     else if (due) [k.data, k.failed] = [{ ...main.value, at: Date.now() }, 0];
@@ -548,14 +694,23 @@ export default function start(rails) {
   };
 
   // The schedule. Views ask again after each refresh, so a place stays wanted for as long as a screen shows it.
+  // With a key there's a look in between, because its forecasts don't all come every 10 minutes.
+  let half = false;
   const timer = setInterval(async () => {
+    if ((half = !half)) {
+      if (!hasKey) return;
+      const due = [...known].filter(([, k]) => k.asked && isDue(k)).map(([key]) => key);
+      if (!due.length) return;
+      await Promise.all(due.map((key) => load(key)));
+      return void rails.refresh();
+    }
     for (const [key, k] of known) if (Date.now() - k.asked > WANTED) known.delete(key);
     keepWall().then(tidy).catch((e) => console.error(`weather: ${e.message}`));
     if (!known.size) return;
     await ready();
     await Promise.all([...known.keys()].map((key) => load(key, !hasKey)));
     rails.refresh();
-  }, EVERY);
+  }, EVERY / 2);
   timer.unref?.();
 
   const actions = {
@@ -593,7 +748,10 @@ export default function start(rails) {
 
   return {
     actions,
-    stop: () => clearInterval(timer),
+    stop: () => {
+      clearInterval(timer);
+      if (used.times < used.saved) keepCount(used.times);
+    },
     async fetch(request) {
       const { pathname, searchParams } = new URL(request.url);
       try {

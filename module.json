@@ -2,7 +2,7 @@
   "id": "weather",
   "name": "Weather",
   "description": "The weather for a city or postal code: now, the coming hours, the days ahead, or a compact view with a bit of each. Tap it for the full forecast, with alerts for Canada.",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "contract": 1,
   "views": [
     { "id": "now", "sizes": ["6x4", "8x4", "6x3", "4x4", "6x2", "4x2", "3x3", "2x2"], "min": "2x2", "max": "12x8" },
@@ -22,11 +22,11 @@
       ]
     }
   ],
-  "keys": [{ "id": "forecast", "for": "Forecasts from Pirate Weather with a key of your own, for when the free service turns your frame away. The key is free at pirateweather.net", "optional": true }],
+  "keys": [{ "id": "forecast", "for": "Forecasts from Pirate Weather, with rain by the minute and lightning, or for when the free service turns your frame away. The key is free at pirateweather.net", "optional": true }],
   "actions": [
     {
       "id": "forecast", "title": "See the weather", "kind": "look",
-      "description": "The weather now and for the days ahead, starting with today: conditions, temperature, wind, rain and snow. Without a place, it's for every place that's on the family's wall, such as home, by the names they use. rain_and_snow says when it starts and stops in the next 24 hours: without until it goes on longer, and an empty list means none is expected. Places in Canada also have the official alerts, if there are any. Times are the place's own.",
+      "description": "The weather now and for the days ahead, starting with today: conditions, temperature, wind, rain and snow. Without a place, it's for every place that's on the family's wall, such as home, by the names they use. rain_and_snow says when it starts and stops in the next 24 hours: without until it goes on longer, and an empty list means none is expected. Only when there's some, and only with the family's own key: next_hour (to the minute, from radar), lightning (seen close by in the last while), freezing_rain (in the unit of rain, and part of it) and smoke. When they're missing, they may just not be known. Places in Canada also have the official alerts, if there are any. Times are the place's own.",
       "input": {
         "properties": {
           "place": { "type": "string", "description": "Leave this out for the family's own weather, also for \"here\" and \"at home\". Otherwise a name from the wall like \"Cottage\", a city like \"London, England\", or a postal code. If the answer has other_places and one of those was meant, ask again with that" },
