@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { choose, example, hoursApart, outlook, reader, summarize, sunOf } from "./views.js";
+import { choose, example, hoursApart, outlook, reader, summarize, sunOf, timesAsLarge } from "./views.js";
 
 test("numbers in both kinds of units", () => {
   const [metric, us] = [reader("metric"), reader("us")];
@@ -105,6 +105,22 @@ test("what fits: hours are further apart when there are fewer", () => {
   assert.deepEqual([3, 5, 8, 9, 12, 24].map((n) => hoursApart(n)), [3, 3, 3, 2, 2, 1]);
   assert.equal(hoursApart(3, 4), 1, "with only a few hours known, all of them");
   assert.equal(hoursApart(12, 3), 1);
+});
+
+test("text size: smaller is as small as asked, larger is as near to it as something fits", () => {
+  /** How many times as large each could be, from the one that shows the most to the one that shows the least. */
+  const among = (...most) => (n) => most.findIndex((m) => m >= n);
+  const steps = Array.from({ length: 11 }, (_, i) => (60 + i * 10) / 100);
+  assert.deepEqual(steps.map((s) => timesAsLarge(s, () => -1)), [0.6, 0.7, 0.8, 0.9, 1, 1, 1, 1, 1, 1, 1]);
+  assert.deepEqual([1.1, 1.3, 1.6].map((s) => timesAsLarge(s, among(1, 1.25, 1.5))), [1.1, 1.25, 1.5]);
+  assert.equal(timesAsLarge(1.6, among(1.5, 1.6)), 1.5, "a little smaller, with more in it");
+  assert.equal(timesAsLarge(1.6, among(1, 1.05)), 1, "nothing goes for next to nothing");
+  for (const most of [[1, 1.03, 1.3], [1.02, 1.18, 1.22, 1.6], [1.12], [1, 1.44, 1.52]]) {
+    const sizes = steps.map((s) => timesAsLarge(s, among(...most)));
+    assert.deepEqual(sizes, [...sizes].sort((a, b) => a - b), "never smaller when larger is asked");
+  }
+  assert.equal(timesAsLarge(0.6, () => 0, 20, 13), 0.65, "on a phone, no smaller than can be read");
+  assert.equal(timesAsLarge(0.6, () => 0, 12, 13), 1);
 });
 
 test("the sun: whichever comes next", () => {

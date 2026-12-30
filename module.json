@@ -2,7 +2,7 @@
   "id": "weather",
   "name": "Weather",
   "description": "The weather for a city or postal code: now, the coming hours, the days ahead, or a compact view with a bit of each. Tap it for the full forecast, with alerts for Canada.",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "contract": 1,
   "views": [
     { "id": "now", "sizes": ["6x4", "8x4", "6x3", "4x4", "6x2", "4x2", "3x3", "2x2"], "min": "2x2", "max": "12x8" },

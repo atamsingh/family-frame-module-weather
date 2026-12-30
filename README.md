@@ -28,7 +28,7 @@ and choose a place.
 | Page | Full page | | Everything, opened by tapping any of the others |
 
 Drag a tile's corner to any size from the smallest to the largest. Letters get larger first, and then there's more to see. On
-a frame from before that, you choose from a list of sizes.
+a frame from before that, you choose from a list of sizes. A tile's Text size makes them smaller, with more to see, or larger, with less.
 
 An official warning is always there: written out in its own colour along the bottom of the tile. Only where the words would
 take more than half of the tile, as in the smallest one on a phone, is it just a sign. Tap it to read it all.

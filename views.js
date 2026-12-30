@@ -61,6 +61,7 @@ const css = `
   /* Lines one under another, a thin line, and the days: as close together as they can be and still be told apart. */
   .halves { display: flex; align-items: center; }
   .sky { display: grid; justify-items: center; margin-right: .55em; }
+  .sky.flat { grid-auto-flow: column; align-items: center; gap: .3em; }
   .sky > .glyph { font-size: 2.6em; stroke-width: 1.6; }
   .sky > .show { font-size: 2.5em; }
   .sky > .long { font-size: 2.05em; margin-top: .1em; }
@@ -75,6 +76,7 @@ const css = `
   .next .glyph { font-size: 1.2em; align-self: center; margin-right: -.08em; color: var(--ink); }
   .next b { justify-self: end; color: var(--ink); }
   .next small { font-size: .92em; }
+  .larger .next small { font-size: 1em; }
   .next .name { max-width: 5em; overflow: hidden; text-overflow: ellipsis; }
   .old .sky { color: var(--dim); }
 
@@ -186,7 +188,11 @@ function glyph(name) {
  */
 function sizeIn(box, inner) {
   inner.style.fontSize = "20px";
-  const size = Math.min((box.clientWidth * 0.9) / inner.offsetWidth, (box.clientHeight * 0.88) / inner.offsetHeight) * 20;
+  return sizeFor(box, inner.offsetWidth, inner.offsetHeight);
+}
+/** The same for something that's `wide` and `high` with text of 20 pixels. */
+function sizeFor(box, wide, high) {
+  const size = Math.min((box.clientWidth * 0.9) / wide, (box.clientHeight * 0.88) / high) * 20;
   return Number.isFinite(size) ? size : 0;
 }
 
@@ -209,25 +215,78 @@ export function choose(choices, measure) {
   return best;
 }
 
-/** Fills `box` with one of `choices`. Text gets no larger than `most`; the picture and the temperature then grow into what's left. */
-function settle(box, choices, most, biggest = 7) {
+/**
+ * How many times as large as usual a tile's letters are, on a frame where people choose that. This is the only place that decides it, for
+ * everything in the tile at once. Smaller is always as small as they ask. Larger is as near to it as something fits: `fullest(n)` gives which
+ * one, 0 for the one that shows the most, or -1 for nothing. One that shows more may be a little smaller. `usual` is the size without all
+ * this, in pixels, and `least` is one that never gets smaller, for a phone.
+ */
+export function timesAsLarge(scale, fullest, usual = 0, least = 0) {
+  if (scale <= 1) return Math.max(scale, Math.min(1, least / usual || 0));
+  const seen = new Map(), at = (n) => (seen.has(n) || seen.set(n, fullest(n / 20)), seen.get(n) < 0 ? Infinity : seen.get(n));
+  let n = Math.floor(scale * 20 + 0.01); // in steps of 0.05
+  while (n > 20 && at(n) === Infinity) n--;
+  const enough = Math.max(20, Math.ceil(n * 0.93));
+  while (n > enough && at(n) > at(enough)) n--;
+  return n / 20;
+}
+const onPhone = () => (matchMedia("(pointer: coarse)").matches ? 13 : 0);
+
+/**
+ * Fills `box` with one of the choices that `choicesFor` gives. Text gets no larger than `most`; the picture and the temperature then grow
+ * into what's left. When people want other letters, that's what it goes by: the fullest choice that fits with everything that many times
+ * as large, or else only the words, next to a picture and temperature that already are as large as they can be. `usual` is for when
+ * something else was there at the usual size. Gives how many times as large it became.
+ */
+function settle(box, choicesFor, most, letters, biggest = 7, usual) {
   const show = (way) => {
     const inner = way();
     inner.classList.add("fit");
     box.replaceChildren(inner);
     return inner;
   };
-  const { way, size } = choose(choices, (w) => Math.min(most, sizeIn(box, show(w))));
-  const inner = show(way);
-  const big = (n) => inner.style.setProperty("--big", n);
-  if (inner.querySelector(".hero")) {
-    let n = Number(inner.style.getPropertyValue("--big")) || 3;
-    while (n < biggest && (big(n + 0.25), sizeIn(box, inner) >= size)) n += 0.25;
-    big(n);
+  const big = (inner, n) => inner.style.setProperty("--big", n);
+  let { size, hero } = usual ?? {}, way, times = 1, heroTimes = 1;
+  if (!usual) {
+    ({ way, size } = choose(choicesFor(1), (w) => Math.min(most, sizeIn(box, show(w)))));
+    const inner = show(way);
+    if (inner.querySelector(".hero")) {
+      hero = Number(inner.style.getPropertyValue("--big")) || 3;
+      while (hero < biggest && (big(inner, hero + 0.25), sizeIn(box, inner) >= size)) hero += 0.25;
+    }
   }
-  inner.style.fontSize = `${size}px`;
+  if (letters.scale !== 1) {
+    const ways = choicesFor(letters.scale).flatMap((c) => c.ways), before = way;
+    const known = ways.map(() => ({})); // how large each is with the smallest picture so far, because drawing takes long
+    const fullest = (n, heroToo = n) => {
+      letters.bar(n);
+      const share = hero ? hero * (heroToo / n) : 0;
+      return ways.findIndex((w, i) => {
+        const it = known[i], fits = (wide, high) => sizeFor(box, wide, high) >= size * n;
+        // What doesn't fit with a smaller picture doesn't with this one.
+        if (it.share <= share && (it.share === share || !fits(it.wide, it.high))) return fits(it.wide, it.high);
+        const inner = show(w);
+        if (hero) big(inner, share);
+        inner.style.fontSize = "20px";
+        const { offsetWidth: wide, offsetHeight: high } = inner;
+        if (!(it.share <= share)) known[i] = { share, wide, high };
+        return fits(wide, high);
+      });
+    };
+    // The largest that the picture and the temperature can be, and then what goes with them.
+    const most = hero && letters.scale > 1 ? timesAsLarge(letters.scale, (n) => Math.min(0, fullest(n))) : Infinity;
+    times = timesAsLarge(letters.scale, (n) => fullest(n, Math.min(n, most)), size, onPhone());
+    heroTimes = Math.min(times, most);
+    way = (times === 1 ? null : ways[fullest(times, heroTimes)]) ?? before;
+    letters.bar(times);
+  }
+  if (!way) return 0;
+  const inner = show(way);
+  if (hero) big(inner, (hero * heroTimes) / times);
+  inner.style.fontSize = `${size * times}px`;
   inner.style.padding = `${box.clientHeight * 0.045}px ${box.clientWidth * 0.04}px`;
   inner.classList.add("spread");
+  return times;
 }
 
 /** The smallest text that's still easy to read from a few steps away. On a phone cells are tiny, but text shouldn't be. */
@@ -354,18 +413,29 @@ const chanceOf = ({ chance }) => (chance >= 20 ? `${Math.round(chance)}%` : "");
 /** From the most to the least, one at a time. */
 const downTo = (most, least) => Array.from({ length: Math.max(0, most - least + 1) }, (_, i) => most - i);
 
-/** The worst warning, written out along the bottom of the tile. Smaller letters before it takes too much of a small one. */
+/**
+ * The worst warning, written out along the bottom of the tile. Smaller letters before it takes too much of a small one. Gives what makes
+ * them `n` times as large, or as near to that as there's room for.
+ */
 function warn(tile, w, { cell, rows }) {
-  if (!w.alerts.length) return;
+  if (!w.alerts.length) return () => {};
   const more = w.alerts.length - 1;
   const bar = make("div", `bar ${w.alerts[0].colour}`, glyph("alert"), w.alerts[0].title + (more ? `, and ${more} more` : ""));
   tile.append(bar);
+  const most = cell * (rows <= 2 ? 0.45 : rows * 0.2);
+  let usual;
   for (const size of [0.36, 0.32, 0.28, 0.25, 0.22, 0.19, 0.17]) {
-    bar.style.fontSize = `${Math.max(cell * size, 11)}px`;
-    if (bar.offsetHeight <= cell * (rows <= 2 ? 0.45 : rows * 0.2)) break;
+    usual = Math.max(cell * size, 11);
+    bar.style.fontSize = `${usual}px`;
+    if (bar.offsetHeight <= most) break;
   }
   // The smallest tile on a phone has no room for words: a sign in the warning's colour, and the full page tells the rest.
   if (bar.offsetHeight > tile.clientHeight / 2) bar.lastChild.remove();
+  const high = Math.max(most, bar.offsetHeight);
+  return (n) => {
+    do bar.style.fontSize = `${Math.max(usual * n, 11)}px`;
+    while (bar.offsetHeight > high && (n -= 0.05) > 0.99);
+  };
 }
 
 /** Days or hours next to each other: a name, a picture, and a few lines. */
@@ -379,7 +449,7 @@ function list(items) {
   return box;
 }
 
-function now(box, w, { cols, rows, cell }, name, read) {
+function now(box, w, { cols, rows, cell }, name, read, letters) {
   const today = w.days[0];
   const fact = (icon, words) => words && [icon, words];
   const facts = [
@@ -426,7 +496,7 @@ function now(box, w, { cols, rows, cell }, name, read) {
       return inner;
     });
   };
-  settle(box, [
+  settle(box, (scale) => [
     { least: least * 1.15, ways: ways({ count: 6, summary: true, big: 4 }) },
     { least: least * 1.1, ways: ways({ count: 6, big: 4 }) },
     { least: least * 1.1, ways: ways({ count: 3, big: 3.5 }) },
@@ -434,12 +504,13 @@ function now(box, w, { cols, rows, cell }, name, read) {
     { least, ways: ways({}) },
     { least, ways: ways({ words: ["condition", "ends"], big: 2.4 }) },
     { least: least * 0.7, ways: ways({ words: ["ends"], big: 2.2 }) },
-    { ways: ways({ words: [], big: 2.2 }) },
-  ], cell * Math.max(0.42, Math.min(cols, rows * 1.5) * 0.05), 9);
+    // Someone who wants larger letters wants to read something.
+    ...(scale > 1 ? [] : [{ ways: ways({ words: [], big: 2.2 }) }]),
+  ], cell * Math.max(0.42, Math.min(cols, rows * 1.5) * 0.05), letters, 9);
 }
 
 /** Days next to each other in a low, wide tile, and below each other in any other. Now goes with them where there's room. */
-function days(box, w, { cols, rows, cell }, name, read) {
+function days(box, w, { cols, rows, cell }, name, read, letters) {
   const wide = rows <= 4 && cols / rows >= (rows < 4 ? 1.8 : 2.5);
   const withNow = wide ? cols >= 8 || (cols >= 6 && rows >= 3) : rows >= 4;
   const from = withNow ? 1 : 0;
@@ -457,68 +528,75 @@ function days(box, w, { cols, rows, cell }, name, read) {
   const words = () => make("div", "words", make("span", "place", name), make("span", "", w.now.condition), highLow(w.days[0], read));
 
   const least = readable(cell);
-  const room = Math.floor((wide ? box.clientWidth : box.clientHeight) / (least * (wide ? 2.6 : 1.45)));
-  const most = Math.min(wide && rows >= 4 ? 5 : 10, w.days.length - from, room);
-  const choices = downTo(most, Math.min(most, 2)).flatMap((n) => {
-    // With five days, larger letters come before more of them. A narrow tile can't have those anyway.
-    const large = least * (n <= 3 || cols <= 3 ? 1 : wide && rows >= 4 ? 1.25 : n <= 5 ? 1 : cols <= 5 || rows <= 2 ? 1.05 : wide ? 1.35 : 1.2);
-    if (wide) {
-      const way = (lines) => (withNow ? [down, across] : [across]).map((put) => () => across(withNow && put(hero(w, read), words()), strip(some(n, lines))));
+  const choicesFor = (scale) => {
+    const room = Math.floor((wide ? box.clientWidth : box.clientHeight) / (least * Math.min(scale, 1) * (wide ? 2.6 : 1.45)));
+    const most = Math.min(wide && rows >= 4 && scale >= 1 ? 5 : 10, w.days.length - from, room);
+    return downTo(most, Math.min(most, scale > 1 ? 1 : 2)).flatMap((n) => {
+      // With five days, larger letters come before more of them. A narrow tile can't have those anyway.
+      const large = least * (n <= 3 || cols <= 3 ? 1 : wide && rows >= 4 ? 1.25 : n <= 5 ? 1 : cols <= 5 || rows <= 2 ? 1.05 : wide ? 1.35 : 1.2);
+      if (wide) {
+        const way = (lines) => (withNow ? [down, across] : [across]).map((put) => () => across(withNow && put(hero(w, read), words()), strip(some(n, lines))));
+        return [
+          ...(rows >= 3 && w.days.slice(from, from + n).some(chanceOf) ? [{ least: large, ways: way((d) => [hot(d), cold(d), wet(d)]) }] : []),
+          { least: large, ways: way((d) => [hot(d), cold(d)]) },
+          ...(scale > 1 ? [{ ways: way((d) => [hot(d)]) }] : []),
+        ];
+      }
+      const way = (lines) => {
+        const all = () => list(some(n, lines));
+        return withNow ? [() => down(across(hero(w, read), words()), all()), () => down(hero(w, read), words(), all())] : [() => down(all())];
+      };
       return [
-        ...(rows >= 3 && w.days.slice(from, from + n).some(chanceOf) ? [{ least: large, ways: way((d) => [hot(d), cold(d), wet(d)]) }] : []),
-        { least: large, ways: way((d) => [hot(d), cold(d)]) },
+        { least: large, ways: way((d) => [wet(d, true), cold(d), bar(d), hot(d)]) },
+        { least: large, ways: way((d) => [wet(d), cold(d), bar(d), hot(d)]) },
+        { least: large, ways: way((d) => [wet(d), cold(d), hot(d)]) },
+        { least: large, ways: way((d) => [cold(d), hot(d)]) },
+        ...(scale > 1 ? [{ ways: way((d) => [hot(d)]) }] : []),
       ];
-    }
-    const way = (lines) => {
-      const all = () => list(some(n, lines));
-      return withNow ? [() => down(across(hero(w, read), words()), all()), () => down(hero(w, read), words(), all())] : [() => down(all())];
-    };
-    return [
-      { least: large, ways: way((d) => [wet(d, true), cold(d), bar(d), hot(d)]) },
-      { least: large, ways: way((d) => [wet(d), cold(d), bar(d), hot(d)]) },
-      { least: large, ways: way((d) => [wet(d), cold(d), hot(d)]) },
-      { least: large, ways: way((d) => [cold(d), hot(d)]) },
-    ];
-  });
-  settle(box, choices, cell * 0.42, 5);
+    });
+  };
+  settle(box, choicesFor, cell * 0.42, letters, 5);
 }
 
-function compact(box, w, { cols, rows, cell }, name, read) {
+function compact(box, w, { cols, rows, cell }, name, read, letters) {
   const about = outlook(w, Date.now(), 7);
-  if (!about) return void say(box, { cols, rows, cell }, "cloud", "The forecast is out of date");
+  if (!about) return void say(box, { cols, rows, cell }, letters, "cloud", "The forecast is out of date");
   const { old, high, low, chance, next } = about;
   const strong = (t) => make("b", "", read.temp(t));
   const line = (icon, ...words) => make("div", "row", glyph(icon), make("span", "", ...words));
   const falls = chance === null ? read.amount(about) : `${Math.round(chance)}%`;
   const temp = read.temp(w.now.temp);
-  const today = (more) => make("div", "halves",
-    make("div", "sky", glyph(w.now.icon), make("div", `show${temp.length > 3 ? " long" : ""}`, temp)),
+  // Someone who wants larger letters gets fewer lines: `brief` is how many can go. With `flat`, the picture beside the temperature, it's lower still.
+  const today = (more, brief = 0, flat) => make("div", "halves",
+    make("div", `sky${flat ? " flat" : ""}`, glyph(w.now.icon), make("div", `show${temp.length > 3 ? " long" : ""}`, temp)),
     make("div", "lines",
       high === null ? make("div", "ends", "L", strong(low), "tonight") : make("div", "ends", "H", strong(high), "L", strong(low)),
       // What it was like hours ago isn't what it's like now, so say how old it is in place of it.
       ...(old ? [make("div", "", "Last update"), make("div", "", write(w.now.time, { weekday: "short", hour: "numeric", minute: "2-digit" }))]
-        : [line("thermometer", `Feels ${read.temp(w.now.feels)}`), line("wind", read.speeds(w.now.wind, w.now.gust))]),
+        : [brief < 2 && line("thermometer", `Feels ${read.temp(w.now.feels)}`), brief < 1 && line("wind", read.speeds(w.now.wind, w.now.gust))]),
       falls && line(isSnowy(about, w.now.temp) ? "flake" : "drop", falls), more && !old && line("sunrise", sunOf(w))));
   const lined = (n) => make("div", "next", ...next.slice(0, n).flatMap((d) => [make("span", "name", weekday(d.date)), glyph(d.icon), strong(d.high), make("small", "", read.temp(d.low))]));
   const stood = (n) => strip(next.slice(0, n).map((d) => ({ name: weekday(d.date), icon: d.icon, lines: [strong(d.high), make("span", "dim", read.temp(d.low))] })));
-  const beside = (days, more) => () => across(today(more), make("div", "rule"), days());
+  const beside = (days, more, ...brief) => () => across(today(more, ...brief), make("div", "rule"), days());
   const under = (n) => () => down(today(), stood(n));
 
   // The same size of text from day to day; only numbers that are really wide make it smaller.
   const most = cell * 0.28 * Math.max(1, Math.min(cols / 6, rows / 2));
   const enough = cols / rows < 2 && rows >= 4 ? cell * 0.28 : most * 0.93;
   const few = Math.min(3, next.length);
-  settle(box, [
+  const shorter = (scale, way) => (scale > 1 ? [[1], [1, true], [2, true]].map(way) : []);
+  settle(box, (scale) => [
     ...downTo(next.length, 4).map((n) => ({ least: enough, ways: [beside(() => stood(n)), under(n)] })),
     ...(rows >= 3 ? downTo(Math.min(5, next.length), 3).flatMap((n) => [true, false].map((more) => ({ least: most * 0.93, ways: [beside(() => lined(n), more)] }))) : []),
-    ...(few ? [{ least: cell * 0.21, ways: cols / rows < 1.8 ? [under(few)] : [beside(() => lined(few)), under(few)] }] : []),
-    { ways: [() => today()] },
+    ...downTo(few, scale > 1 ? 1 : Math.max(few, 1)).map((n) => ({ least: cell * 0.21, ways: cols / rows < 1.8 ? [under(n)] : [beside(() => lined(n)), under(n), ...shorter(scale, (brief) => beside(() => lined(n), false, ...brief))] })),
+    { ways: [() => today(), ...shorter(scale, (brief) => () => today(false, ...brief))] },
   ].map(({ least, ways }) => ({ least, ways: ways.map((way) => () => {
     const inner = way();
     inner.classList.add("compact");
     inner.classList.toggle("old", old);
+    inner.classList.toggle("larger", scale > 1);
     return inner;
-  }) })), most);
+  }) })), most, letters);
 }
 
 /**
@@ -570,26 +648,43 @@ export const hoursApart = (count, known = 24) => Math.max(1, Math.min(3, Math.fl
 const LOWEST = 5.9;
 
 /** A chart, or where that would be too small or too narrow to read, the hours themselves with a picture each. */
-function hours(box, w, { cols, rows, cell }, name, read) {
-  if (!w.hours.length) return void say(box, { cols, rows, cell }, "cloud", "No hours in this forecast");
-  if (cols < 6 || rows < 3 || rows > cols * 1.2 || w.hours.length < 13) return hourly(box, w, { cols, rows, cell }, name, read);
-  const area = make("div", "chart");
-  const top = make("div", "row", hero(w, read), make("span", "place", name), make("span", "", w.now.condition), highLow(w.days[0], read));
-  const more = [rows >= 5 && make("div", "summary", summarize(w, read)), rows >= 6 && chartKey()].filter(Boolean);
-  const tile = make("div", "chart-tile", make("div", "head", top, ...more), area);
-  tile.style.fontSize = `${cell * (rows >= 5 ? 0.38 : 0.34)}px`;
-  box.append(tile);
-  while (top.scrollWidth > top.clientWidth && top.children.length > 2) top.lastChild.remove();
-  // As large as leaves room for seven hours, but no smaller than can be read.
-  let f = cell * Math.max(0.32, Math.min(rows >= 6 ? 0.42 : rows > 3 ? 0.36 : 0.32, area.clientWidth / cell / 21.8));
-  // A long warning or a lot to say about the coming hours leaves less for the chart.
-  while (more.length && area.clientHeight < f * 7.5) more.shift().remove();
-  f = Math.min(f, area.clientHeight / LOWEST);
-  if (f < cell * 0.28) return hourly(box, w, { cols, rows: 2, cell }, name, read);
-  area.append(chart(w, area.clientWidth, area.clientHeight, f, read, { feels: rows >= 6 && more.length > 0, icons: area.clientHeight >= f * 9 }));
+function hours(box, w, shape, name, read, letters) {
+  const { cols, rows, cell } = shape;
+  if (!w.hours.length) return void say(box, shape, letters, "cloud", "No hours in this forecast");
+  if (cols < 6 || rows < 3 || rows > cols * 1.2 || w.hours.length < 13) return void hourly(box, w, shape, name, read, letters);
+  const words = cell * (rows >= 5 ? 0.38 : 0.34); // the size of the text above it, in pixels
+  let usual = 0; // and in it
+  /** Draws it with letters `n` times as large as usual, if that fits. */
+  const draw = (n) => {
+    letters.bar(n);
+    const room = rows / Math.min(n, 1);
+    const area = make("div", "chart");
+    const top = make("div", "row", hero(w, read), make("span", "place", name), make("span", "", w.now.condition), highLow(w.days[0], read));
+    const more = [room >= 5 && make("div", "summary", summarize(w, read)), room >= 6 && chartKey()].filter(Boolean);
+    const tile = make("div", "chart-tile", make("div", "head", top, ...more), area);
+    tile.style.fontSize = `${words * n}px`;
+    box.replaceChildren(tile);
+    while (top.scrollWidth > top.clientWidth && top.children.length > 2) top.lastChild.remove();
+    // As large as leaves room for seven hours, but no smaller than can be read.
+    const wanted = usual * n || cell * Math.max(0.32, Math.min(rows >= 6 ? 0.42 : rows > 3 ? 0.36 : 0.32, area.clientWidth / cell / 21.8));
+    // A long warning or a lot to say about the coming hours leaves less for the chart.
+    while (more.length && area.clientHeight < wanted * 7.5) more.shift().remove();
+    const f = Math.min(wanted, area.clientHeight / LOWEST);
+    if (usual ? n > 1 && (f < wanted || top.scrollWidth > top.clientWidth || area.clientWidth < f * 15.5) : f < cell * 0.28) return false;
+    usual ||= f;
+    area.append(chart(w, area.clientWidth, area.clientHeight, f, read, { feels: room >= 6 && more.length > 0, icons: area.clientHeight >= f * 9 }));
+    return true;
+  };
+  const low = { cols, rows: 2, cell };
+  if (!draw(1)) return void hourly(box, w, low, name, read, letters);
+  if (letters.scale === 1) return;
+  const times = timesAsLarge(letters.scale, (n) => (draw(n) ? 0 : -1), usual, onPhone());
+  // The hours themselves can be larger, but only much larger letters are worth the chart.
+  if (times >= 1 && times < letters.scale * 0.85 && hourly(box, w, low, name, read, letters, { size: Math.max(usual, words), hero: 3 }) > times) return;
+  draw(times);
 }
 
-function hourly(box, w, { cols, rows, cell }, name, read) {
+function hourly(box, w, { cols, rows, cell }, name, read, letters, usual) {
   const wide = rows < 3;
   const withNow = wide ? cols >= 10 : rows >= 5;
   const least = readable(cell);
@@ -597,12 +692,14 @@ function hourly(box, w, { cols, rows, cell }, name, read) {
     .map((h, i) => ({ name: i ? hourOf(h.time) : "Now", icon: h.icon, lines: [make("b", "", read.temp(h.temp)), make("span", "wet", chanceOf(h) || "\u00a0")] }));
   const dry = (items) => items.map((x) => ({ ...x, lines: x.lines.slice(0, 1) }));
   const head = () => withNow && down(make("span", "place", name), hero(w, read));
-  const most = Math.min(12, w.hours.length, Math.floor((wide ? box.clientWidth : box.clientHeight) / (least * (wide ? 2.6 : 1.45))));
-  settle(box, downTo(most, Math.min(most, 3)).flatMap((n) => {
-    const large = n > 5 ? least * 1.1 : least;
-    const items = some(n), wet = items.some((x) => x.lines[1].textContent.trim());
-    return [wet && items, dry(items)].filter(Boolean).map((items) => ({ least: large, ways: [() => (wide ? across(head(), strip(items)) : down(head(), list(items)))] }));
-  }), cell * 0.42, 5);
+  return settle(box, (scale) => {
+    const most = Math.min(12, w.hours.length, Math.floor((wide ? box.clientWidth : box.clientHeight) / (least * Math.min(scale, 1) * (wide ? 2.6 : 1.45))));
+    return downTo(most, Math.min(most, scale > 1 ? 2 : 3)).flatMap((n) => {
+      const large = n > 5 ? least * 1.1 : least;
+      const items = some(n), wet = items.some((x) => x.lines[1].textContent.trim());
+      return [wet && items, dry(items)].filter(Boolean).map((items) => ({ least: large, ways: [() => (wide ? across(head(), strip(items)) : down(head(), list(items)))] }));
+    });
+  }, cell * 0.42, letters, 5, usual);
 }
 
 const chartKey = () => make("div", "key", make("span", "", make("i"), "Temperature"), make("span", "", make("i", "feels"), "Feels like"), make("span", "", make("i", "wet"), "Chance of rain or snow"));
@@ -676,7 +773,7 @@ function note(el, icon, ...words) {
 }
 
 /** A few words that fill a tile, with their lines as long as suits it. */
-function say(box, { cols, rows, cell }, icon, ...words) {
+function say(box, { cols, rows, cell }, letters, icon, ...words) {
   const said = (wide) => {
     const lines = make("div", "said", ...words.filter(Boolean).map((t, i) => make("div", i ? "summary" : "summary first", t)));
     lines.style.maxWidth = `${wide}em`;
@@ -685,13 +782,15 @@ function say(box, { cols, rows, cell }, icon, ...words) {
   const picture = () => make("div", "hero", glyph(icon));
   // Short lines next to the picture leave room for a large one, and long ones do under it.
   const beside = [9, 13, 18, 26, 6].map((wide) => () => across(picture(), said(wide))), under = [26, 18, 13, 9, 6].map((wide) => () => down(picture(), said(wide)));
-  settle(box, [{ ways: cols / rows >= 2.4 ? [...beside, ...under] : [...under, ...beside] }], cell * Math.max(0.42, Math.min(cols, rows * 1.5) * 0.06), 8);
+  const plain = [26, 18, 13, 9, 6].map((wide) => () => down(said(wide)));
+  settle(box, (scale) => [{ ways: cols / rows >= 2.4 ? [...beside, ...under] : [...under, ...beside] }, ...(scale > 1 ? [{ ways: plain }] : [])], cell * Math.max(0.42, Math.min(cols, rows * 1.5) * 0.06), letters, 8);
 }
 
 const IDLE = 2 * 60_000;
 
 export function mount(el, frame) {
   const { settings, view } = frame;
+  const scale = frame.text ?? 1; // a frame from before this doesn't have it
   const full = view === "page";
   const place = settings.place;
   const read = reader(settings.units);
@@ -725,11 +824,12 @@ export function mount(el, frame) {
     root.append(tile);
     if (data) {
       tile.setAttribute("aria-label", `${name}: ${read.temp(data.now.temp)}, ${data.now.condition}${data.alerts.length ? `, ${data.alerts[0].title}` : ""}. Open the forecast`);
-      warn(tile, data, frame);
-      return { now, days, hours, compact }[view](room, data, frame, name, read);
+      const bar = warn(tile, data, frame);
+      return { now, days, hours, compact }[view](room, data, frame, name, read, { scale, bar });
     }
-    if (place) say(room, frame, "cloud", error ?? "Getting the weather…");
-    else say(room, frame, "cloud-sun", "Choose a place", frame.cols * frame.rows > 6 ? "Press Arrange the wall, then press this tile" : "");
+    const letters = { scale, bar: () => {} };
+    if (place) say(room, frame, letters, "cloud", error ?? "Getting the weather…");
+    else say(room, frame, letters, "cloud-sun", "Choose a place", frame.cols * frame.rows > 6 ? "Press Arrange the wall, then press this tile" : "");
   };
 
   const load = async () => {
