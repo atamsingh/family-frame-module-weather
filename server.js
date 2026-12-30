@@ -1,20 +1,32 @@
 // Weather's server half: finds places, fetches forecasts, and keeps them fresh on its own schedule.
 //
-// Forecasts aren't saved. One is worthless an hour later, and writing one every few minutes would keep a free database
-// from ever sleeping. After a restart, or after the computer slept, the first screen to ask gets a new one.
+// Forecasts come from Open-Meteo, which needs no key but limits each internet address, and in the cloud many programs share one. With
+// a key of the family's own, Pirate Weather is asked first, and Open-Meteo when that fails.
 //
-// What's saved is `wall`: the places on the wall, as { place, label, name, units } each, and only when they change. Only the
-// tiles know theirs, so they send it along. It's for assistants, who also ask when no screen is on.
+// What's saved:
+// - `wall`: the places on the wall, as { place, label, name, units } each, and only when they change. Only the tiles know theirs, so
+//   they send it along. It's for assistants, who also ask when no screen is on.
+// - `forecast:<place>`: the last good forecast, for after a restart. Once an hour at most, because writing one every few minutes would
+//   keep a free database from ever sleeping.
 
 const EVERY = 10 * 60_000; // how often forecasts are fetched again
 const FRESH = 15 * 60_000; // older than this, whoever asks waits for a new one
 const WANTED = 60 * 60_000; // a place nobody asked about for this long is dropped
 const PAUSE = 60_000; // after a failure
 const MOST = 40; // places at once
-const HOURS = 25;
+const HOURS = 25; // how many the views get
+const KNOWN_HOURS = 72; // and how many are kept, so an old forecast still has some
+const HOUR = 60 * 60_000;
+const SAVED = HOUR; // how old the saved forecast gets before a newer one takes its place
+const LONGEST = HOUR; // between tries after a service said no
 const SHOWN = 15 * 60_000; // every tile asks at least once in this time, so one that didn't has gone from the wall
 const OLD = 2 * 60 * 60_000; // a forecast nobody could renew for this long no longer says what it's like now
 
+// A free key is good for 10,000 requests a month, 322 a day. Four places every 20 minutes are 288.
+const KEY_EVERY = 20 * 60_000;
+const KEY_EACH = 5 * 60_000; // with more places, this much for each
+
+const OWN = "https://api.pirateweather.net/forecast";
 const FORECAST = "https://api.open-meteo.com/v1/forecast";
 const AIR = "https://air-quality-api.open-meteo.com/v1/air-quality";
 const CITIES = "https://geocoding-api.open-meteo.com/v1/search";
@@ -24,12 +36,53 @@ const ALERTS = "https://api.weather.gc.ca/collections/weather-alerts/items";
 /** An error with words fit for the wall. */
 class Sorry extends Error {}
 
-async function get(url, params = {}) {
-  const r = await fetch(`${url}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(15_000), headers: { "user-agent": "family-frame-weather" } });
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
-  return r.json();
+/** Something that went wrong with a service, in words that are safe to log: an error from outside could have a key in it. */
+class Trouble extends Error {}
+/** A service that said no: "key" when it's the key, "used" when that has nothing left, or "busy". */
+class Refused extends Trouble {
+  constructor(message, why, wait) {
+    super(message);
+    this.why = why;
+    this.wait = wait;
+  }
 }
+
+/**
+ * The answer as JSON, or null when there's none. With `key` it's a service of the family's own: the key is in the address when `inPath`,
+ * and in a header otherwise. So an address is never told to anyone, only its host.
+ */
+async function get(url, params = {}, { key, inPath, seconds = 15 } = {}) {
+  const host = new URL(url).host;
+  let r;
+  try {
+    r = await fetch(`${url}?${new URLSearchParams(params)}`, {
+      signal: AbortSignal.timeout(seconds * 1000), headers: { "user-agent": "family-frame-weather", ...(key && !inPath && { apikey: key }) },
+      redirect: key ? "error" : "follow", // a key goes nowhere else
+    });
+  } catch (e) {
+    throw new Trouble(`${host} ${e?.name === "TimeoutError" ? "took too long" : "couldn't be reached"}`);
+  }
+  if (r.status === 404) return null;
+  if ([401, 403, 429].includes(r.status)) {
+    // Open-Meteo says which limit it was. That's for the log.
+    const said = key ? "" : String((await readJson(r).catch(() => null))?.reason ?? "").replace(/[^\x20-\x7e]/g, " ").slice(0, 120);
+    throw new Refused(`${host} answered ${r.status}${said && ` (${said})`}`, !key ? "busy" : r.status === 429 ? "used" : "key", Number(r.headers.get("retry-after")) * 1000 || 0);
+  }
+  if (!r.ok) throw new Trouble(`${host} answered ${r.status}`);
+  return readJson(r).catch(() => { throw new Trouble(`${host} gave an odd answer`); });
+}
+async function readJson(r) {
+  const parts = [];
+  let size = 0;
+  for await (const part of r.body) {
+    if ((size += part.length) > 4_000_000) throw new Error("too long");
+    parts.push(part);
+  }
+  return JSON.parse(Buffer.concat(parts).toString());
+}
+
+/** What the clock says at a place, like 2027-01-12T14:05. */
+const there = (moment, zone) => new Date(moment).toLocaleString("sv-SE", { timeZone: zone }).slice(0, 16).replace(" ", "T");
 
 // ---- places
 
@@ -111,6 +164,8 @@ export function describe(code, day = true) {
   return ["cloud", "Cloudy"];
 }
 
+const compass = (degrees) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(degrees / 45) % 8] ?? null;
+
 /** Open-Meteo's answer, in the shape the views draw. Times are the place's own, without an offset. */
 export function shape(d) {
   const { current: c, hourly: h, daily: y } = d;
@@ -120,9 +175,9 @@ export function shape(d) {
     zone: d.timezone,
     now: {
       time: c.time, icon, condition, temp: c.temperature_2m, feels: c.apparent_temperature, humidity: c.relative_humidity_2m,
-      wind: c.wind_speed_10m, from: ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(c.wind_direction_10m / 45) % 8], gust: c.wind_gusts_10m,
+      wind: c.wind_speed_10m, from: compass(c.wind_direction_10m), gust: c.wind_gusts_10m,
     },
-    hours: h.time.slice(from, from + HOURS).map((time, k) => {
+    hours: h.time.slice(from, from + KNOWN_HOURS).map((time, k) => {
       const i = from + k;
       return { time, temp: h.temperature_2m[i], feels: h.apparent_temperature[i], chance: h.precipitation_probability[i] ?? null, rain: (h.rain[i] ?? 0) + (h.showers[i] ?? 0), snow: h.snowfall[i] ?? 0, icon: describe(h.weather_code[i], !!h.is_day[i])[0] };
     }).filter((x) => x.temp !== null),
@@ -133,6 +188,60 @@ export function shape(d) {
         rain: (y.rain_sum[i] ?? 0) + (y.showers_sum[i] ?? 0), snow: y.snowfall_sum[i] ?? 0, sunrise: y.sunrise[i], sunset: y.sunset[i], uv: y.uv_index_max[i],
       };
     }).filter((x, i) => x.low !== null && x.high !== null && y.weather_code[i] !== null), // far-off days can be incomplete
+  };
+}
+
+/** Pirate Weather's icons as WMO codes, and those there's no code for. The rest, like "wind" and "possible-rain", go by the clouds. */
+const CODES = {
+  clear: 0, "mostly-clear": 1, "partly-cloudy": 2, "mostly-cloudy": 3, cloudy: 3, fog: 45, mist: 45, drizzle: 51, "light-rain": 61, rain: 63, "heavy-rain": 65,
+  flurries: 71, "light-snow": 71, snow: 73, "heavy-snow": 75, thunderstorm: 95, hail: 95,
+};
+const SLEET = ["rain", "Sleet"];
+const OTHERS = { sleet: SLEET, "very-light-sleet": SLEET, "light-sleet": SLEET, "heavy-sleet": SLEET, mixed: ["snow", "Rain and snow"], haze: ["fog", "Haze"], smoke: ["fog", "Smoke"] };
+
+function picture({ icon = "", cloudCover, precipType }, day) {
+  const [, name, when] = /^(.*?)(?:-(day|night))?$/.exec(icon);
+  if (OTHERS[name]) return OTHERS[name];
+  const clouds = cloudCover <= 0.125 ? 0 : cloudCover <= 0.375 ? 1 : cloudCover <= 0.625 ? 2 : 3;
+  return describe(name === "precipitation" ? (precipType === "snow" ? 73 : 63) : CODES[name] ?? clouds, when ? when === "day" : day);
+}
+
+/** Pirate Weather's answer (version 2, in "ca" units) in the same shape. What it doesn't know is -999, or not there. */
+export function shapeOwn(d) {
+  const { currently: c, timezone: zone } = d;
+  const num = (v) => (typeof v === "number" && v > -900 ? v : null);
+  const round = (v) => Math.round(v * 100) / 100;
+  const percent = (v) => (num(v) === null ? null : Math.round(v * 100));
+  const at = (seconds) => there(seconds * 1000, zone);
+  /** Millimetres of rain and centimetres of snow. Both come in centimetres. */
+  const falls = (x) => {
+    const all = num(x.precipAccumulation) ?? 0, snowy = x.precipType === "snow";
+    const rain = num(x.liquidAccumulation) ?? (snowy ? 0 : all);
+    return { rain: round((rain + (num(x.iceAccumulation) ?? 0)) * 10), snow: round(num(x.snowAccumulation) ?? (snowy ? all : 0)) };
+  };
+  const time = at(c.time), sun = new Map();
+  const days = d.daily.data.map((x) => {
+    const date = at(x.time).slice(0, 10), [up, down] = [num(x.sunriseTime), num(x.sunsetTime)];
+    if (up && down) sun.set(date, [up, down]);
+    const [icon, condition] = picture(x, true);
+    return {
+      date, icon, condition, low: num(x.temperatureMin), high: num(x.temperatureMax), chance: percent(x.precipProbability), ...falls(x),
+      sunrise: up && down ? at(up) : `${date}T00:00`, sunset: up && down ? at(down) : `${date}T00:00`, uv: num(x.uvIndex), // midnight twice when it doesn't rise or set, as Open-Meteo does
+    };
+  }).filter((x) => x.low !== null && x.high !== null && x.date >= time.slice(0, 10));
+  const light = (seconds) => {
+    const [up, down] = sun.get(at(seconds).slice(0, 10)) ?? [];
+    const hour = Number(at(seconds).slice(11, 13));
+    return up ? seconds >= up && seconds < down : hour >= 7 && hour < 19;
+  };
+  const hours = d.hourly.data.slice(0, KNOWN_HOURS).map((x) => {
+    const temp = num(x.temperature);
+    return { time: at(x.time), temp, feels: num(x.apparentTemperature) ?? temp, chance: percent(x.precipProbability), ...falls(x), icon: picture(x, light(x.time))[0] };
+  }).filter((x) => x.temp !== null && x.time.slice(0, 13) >= time.slice(0, 13));
+  const [icon, condition] = picture(c, light(c.time)), temp = num(c.temperature) ?? hours[0].temp;
+  return {
+    zone, hours, days, air: num(c.airQualityIndex) === null ? null : Math.round(c.airQualityIndex),
+    now: { time, icon, condition, temp, feels: num(c.apparentTemperature) ?? temp, humidity: percent(c.humidity), wind: num(c.windSpeed), from: num(c.windBearing) === null ? null : compass(c.windBearing), gust: num(c.windGust) },
   };
 }
 
@@ -156,28 +265,79 @@ export function readAlerts(features, now = Date.now()) {
 
 const mayBeCanada = ({ lat, lon }) => lat > 41.6 && lat < 84 && lon > -141.1 && lon < -52.5;
 
-async function forecast(at, last) {
-  const where = { latitude: at.lat, longitude: at.lon, timezone: "auto" };
-  const box = [at.lon - 0.01, at.lat - 0.01, at.lon + 0.01, at.lat + 0.01].map((n) => n.toFixed(3)).join();
-  const [main, air, alerts] = await Promise.allSettled([
-    get(FORECAST, {
-      ...where, forecast_days: 16,
+const SERVICES = {
+  own: {
+    name: "Pirate Weather",
+    // Its documentation has the key in the address, and in one place in a header, with something else in the address. A header is more
+    // private, so that's tried first. Only a key that's refused both ways is wrong. `way.inPath` remembers which one it is.
+    ask: async (at, key, way) => {
+      const by = async (inPath) => {
+        try {
+          const answer = await get(`${OWN}/${inPath ? encodeURIComponent(key) : "key-in-header"}/${at.lat},${at.lon}`, { units: "ca", version: 2, icon: "pirate", aqiunits: "us", exclude: "minutely,alerts,flags" }, { key, inPath, seconds: 10 });
+          way.inPath = inPath;
+          return answer;
+        } catch (e) {
+          if (e.why === "used") way.inPath = inPath; // it knows the key
+          throw e;
+        }
+      };
+      const first = way.inPath ?? false;
+      return shapeOwn(await by(first).catch((e) => {
+        if (e.why === "key") return by(!first);
+        throw e;
+      }));
+    },
+  },
+  open: {
+    name: "Open-Meteo",
+    ask: async (at) => shape(await get(FORECAST, {
+      latitude: at.lat, longitude: at.lon, timezone: "auto", forecast_days: 16,
       current: "is_day,temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m",
       hourly: "temperature_2m,apparent_temperature,precipitation_probability,weather_code,is_day,rain,showers,snowfall",
       daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,rain_sum,showers_sum,snowfall_sum,sunrise,sunset,uv_index_max",
-    }).then(shape),
-    get(AIR, { ...where, current: "us_aqi" }).then((d) => d.current.us_aqi),
-    mayBeCanada(at) ? get(ALERTS, { f: "json", lang: "en", limit: 50, skipGeometry: true, bbox: box }).then((d) => readAlerts(d.features)) : null,
-  ]);
-  if (main.status === "rejected") throw main.reason;
-  for (const [name, r] of [["air quality", air], ["alerts", alerts]]) if (r.status === "rejected") console.error(`weather, ${name}: ${r.reason.message}`);
-  return {
-    ...main.value, at: Date.now(),
-    air: air.status === "fulfilled" ? air.value : last?.air ?? null,
-    // A service that's down must not make a warning disappear, so the last ones stay, and the page says it couldn't check.
-    alerts: alerts.status === "fulfilled" ? alerts.value ?? [] : (last?.alerts ?? []).filter((a) => !a.ends || Date.parse(a.ends) > Date.now()),
-    alertsChecked: alerts.status === "fulfilled", canada: mayBeCanada(at),
-  };
+    })),
+  },
+  air: {
+    name: "Open-Meteo's air quality",
+    ask: async (at) => (await get(AIR, { latitude: at.lat, longitude: at.lon, timezone: "auto", current: "us_aqi" })).current.us_aqi,
+  },
+};
+
+const alertsAt = async (at) => {
+  if (!mayBeCanada(at)) return [];
+  const box = [at.lon - 0.01, at.lat - 0.01, at.lon + 0.01, at.lat + 0.01].map((n) => n.toFixed(3)).join();
+  return readAlerts((await get(ALERTS, { f: "json", lang: "en", limit: 50, skipGeometry: true, bbox: box })).features);
+};
+const going = (alerts) => alerts.filter((a) => !a.ends || Date.parse(a.ends) > Date.now());
+
+/** Whether it's a forecast that says something about today. What was saved can be days old, or from another version. */
+const useful = (d) => !!d?.now?.time && Array.isArray(d.hours) && Array.isArray(d.days) && d.days.some((x) => x.date === there(Date.now(), d.zone).slice(0, 10));
+
+// ---- for assistants
+
+/**
+ * When it rains or snows, from the hours. By the same numbers as the sentence in the tiles: it starts when 60% is reached, and stops
+ * below 30%. What never gets to 60% is there too, with its chance. `wet` is whether it does so already.
+ */
+export function spells(hours, wet = false) {
+  const falls = (h) => h.rain >= 0.1 || h.snow >= 0.1;
+  const likely = (h) => (h.chance == null ? falls(h) : h.chance >= 60), dry = (h) => (h.chance == null ? !falls(h) : h.chance < 30);
+  const found = [];
+  let spell = null;
+  hours.forEach((h, i) => {
+    if (dry(h) && !(wet && i === 0)) {
+      if (spell) spell.until = h.time;
+      return void (spell = null);
+    }
+    if (!spell) found.push((spell = { now: wet && i === 0, hours: [] }));
+    spell.hours.push(h);
+  });
+  return found.map(({ now, hours: all, until }) => {
+    const first = now ? 0 : Math.max(0, all.findIndex(likely)), those = all.slice(first), chances = those.map((h) => h.chance).filter((c) => c != null);
+    const kinds = those.map((h) => (h.icon === "storm" ? "thunderstorms" : h.icon === "snow" || (h.icon !== "rain" && h.temp <= 0) ? "snow" : "rain"));
+    const sum = (key) => those.reduce((n, h) => n + (h[key] ?? 0), 0);
+    return { what: [...new Set(kinds)].join(" and "), now, from: those[0].time, until, chance: chances.length ? Math.max(...chances) : undefined, rain: sum("rain"), snow: sum("snow") };
+  });
 }
 
 // ---- for assistants
@@ -190,43 +350,146 @@ export function tell({ label, name, units }, data, { days = 3, hours = false } =
   const wind = (kmh) => (kmh == null ? undefined : round(us ? kmh / 1.609 : kmh));
   const rain = (mm) => (us ? round(mm / 25.4, 100) : round(mm, 10));
   const snow = (cm) => round(us ? cm / 2.54 : cm, 10);
-  const there = (moment) => new Date(moment).toLocaleString("sv-SE", { timeZone: data.zone }).slice(0, 16).replace(" ", "T");
-  const { now } = data, time = there(Date.now());
+  const { now } = data, time = there(Date.now(), data.zone), old = Date.now() - data.at > OLD;
+  const ahead = data.hours.filter((h) => h.time.slice(0, 13) >= time.slice(0, 13)).slice(0, HOURS);
   return {
     place: label, called: name || undefined,
     units: us ? "°F, mph, inches" : "°C, km/h, rain in mm, snow in cm",
     now: {
-      time: now.time, condition: now.condition, temperature: temp(now.temp), feels_like: temp(now.feels), wind: wind(now.wind), gusts: wind(now.gust), wind_from: now.from,
-      humidity_percent: now.humidity, us_air_quality_index: data.air ?? undefined,
+      time: now.time, condition: now.condition, temperature: temp(now.temp), feels_like: temp(now.feels ?? now.temp), wind: wind(now.wind), gusts: wind(now.gust), wind_from: now.from ?? undefined,
+      humidity_percent: now.humidity ?? undefined, us_air_quality_index: data.air ?? undefined,
     },
-    note: Date.now() - data.at > OLD ? "There's been no newer forecast since then." : undefined,
+    note: old ? "There's been no newer forecast since then." : undefined,
     days: data.days.filter((d) => d.date >= time.slice(0, 10)).slice(0, days).map((d) => ({
       date: d.date, condition: d.condition, low: temp(d.low), high: temp(d.high), chance_percent: d.chance ?? undefined, rain: rain(d.rain), snow: snow(d.snow),
       uv: d.uv == null ? undefined : round(d.uv), sunrise: d.sunrise?.slice(11), sunset: d.sunset?.slice(11),
     })),
-    hours: hours ? data.hours.filter((h) => h.time.slice(0, 13) >= time.slice(0, 13)).map((h) => ({
-      time: h.time, temperature: temp(h.temp), feels_like: temp(h.feels), chance_percent: h.chance ?? undefined, rain: rain(h.rain), snow: snow(h.snow),
+    rain_and_snow: ahead.length ? spells(ahead, !old && ["rain", "snow", "storm"].includes(now.icon)).map((x) => ({
+      what: x.what, now: x.now || undefined, from: x.now ? undefined : x.from, until: x.until, chance_percent: x.chance, rain: rain(x.rain) || undefined, snow: snow(x.snow) || undefined,
     })) : undefined,
-    alerts: data.canada ? data.alerts.map((a) => ({
-      title: a.title, kind: a.kind, colour: a.colour, until: a.ends ? there(Date.parse(a.ends)) : undefined, text: a.text.length > 600 ? `${a.text.slice(0, 600)}…` : a.text,
+    hours: hours ? ahead.map((h) => ({
+      time: h.time, temperature: temp(h.temp), feels_like: temp(h.feels ?? h.temp), chance_percent: h.chance ?? undefined, rain: rain(h.rain), snow: snow(h.snow),
+    })) : undefined,
+    alerts: data.canada ? going(data.alerts).map((a) => ({
+      title: a.title, kind: a.kind, colour: a.colour, until: a.ends ? there(Date.parse(a.ends), data.zone) : undefined, text: a.text.length > 600 ? `${a.text.slice(0, 600)}…` : a.text,
     })) : undefined,
     alerts_note: data.canada && !data.alertsChecked ? "Alerts couldn't be checked just now, so there may be others." : undefined,
   };
 }
 
+const SOON = "Couldn't get the weather. Trying again soon.";
+const WHY = {
+  key: "The weather key doesn't work. Check it in Settings, Weather.",
+  used: "The weather key is used up. It works again when its month is over.",
+  busy: "The forecast was refused. Add a key in Settings, Weather.",
+};
+
 export default function start(rails) {
-  /** By place: { data, asked, failed, loading } */
+  /** By place: { data, asked, failed, loading, saved, ready, before }. `before` is true while its forecast is one from before a restart. */
   const known = new Map();
 
-  const load = (key) => {
+  // ---- which service, and when
+
+  /** By service, since it last said no: { times, until, why }. A new key starts this file again, so it isn't kept waiting. */
+  const refused = {};
+  let source;
+  const way = {}; // how Pirate Weather takes the key
+  /** The family's key. Someone who changes it has all of this start again. */
+  let found;
+  const ownKey = () => (found ??= Promise.resolve().then(() => rails.key?.("forecast")).then((k) => {
+    const key = k?.trim();
+    if (!key) return null;
+    if (/^[\x21-\x7e]+$/.test(key)) return key;
+    console.error("weather: the key has characters in it that no key has");
+    refused.own = { times: 1, until: Infinity, why: "key" };
+    return key;
+  }, () => void console.error("weather: the key couldn't be read")));
+
+  /** Asks a service, unless it said no a short while ago. Each time it does, it's left alone for twice as long. */
+  const ask = async (id, at, key) => {
+    const { name, ask } = SERVICES[id], no = refused[id];
+    if (!canAsk(id)) throw new Error(`${name} isn't asked yet`);
+    try {
+      const answer = await ask(at, key, way);
+      if (id !== "air" && !(Number.isFinite(answer.now.temp) && answer.hours.length && answer.days.length)) throw new Error("incomplete");
+      if (refused[id] === no) delete refused[id];
+      return answer;
+    } catch (e) {
+      const now = Date.now();
+      if (!(e instanceof Refused)) console.error(`weather: ${e instanceof Trouble ? e.message : `${name} gave an odd answer`}`);
+      else if (refused[id] === no) { // several places at once count as one
+        const times = (no?.times ?? 0) + 1, wait = Math.min(LONGEST, Math.max(e.wait, 2 ** times * 60_000));
+        refused[id] = { times, until: now + wait, why: e.why };
+        console.error(`weather: ${e.message}. ${name} is asked again in ${Math.round(wait / 60_000)} minutes`);
+      }
+      throw e;
+    }
+  };
+
+  /** A new forecast, from the first service that has one. What only one of them knows never stands in the way of it. */
+  const weather = async (at) => {
+    const key = await ownKey(), air = () => ask("air", at).catch(() => null);
+    for (const id of key ? ["own", "open"] : ["open"]) {
+      try {
+        const [main, aside] = await Promise.all([ask(id, at, key), id === "open" ? air() : null]);
+        if (source !== id) console.log(`weather: the forecast comes from ${SERVICES[id].name}`);
+        source = id;
+        return { ...main, air: main.air ?? aside ?? (id === "own" ? await air() : null), by: id };
+      } catch {
+        // It's in the log. On to the next.
+      }
+    }
+    throw new Error("no service had a forecast");
+  };
+
+  let hasKey = false;
+  const ready = async () => { hasKey = !!(await ownKey()); };
+  /** Why there's nothing new, when it's something people can do or should know about. */
+  const why = () => (refused.own ? WHY[refused.own.why] : refused.open && !hasKey ? WHY.busy : undefined);
+  const canAsk = (id) => !(refused[id]?.until > Date.now());
+
+  /** How often a place gets a new forecast. A key has only so many requests a month. */
+  const often = () => (hasKey ? Math.max(KEY_EVERY, known.size * KEY_EACH) : EVERY);
+  const isDue = (k) => !k.data || Date.now() - k.data.at > often() - 60_000 || (k.before && hasKey && k.data.by !== "own");
+
+  // ---- the forecasts
+
+  /** `always` is without looking at how old it is. Alerts are checked every time. */
+  const renew = async (key, always) => {
+    const k = known.get(key), at = readSpot(key);
+    await Promise.all([k.ready, ready()]);
+    const due = always || isDue(k);
+    k.before = false;
+    const [main, alerts] = await Promise.allSettled([due ? weather(at) : null, alertsAt(at)]);
+    const last = k.data;
+    if (main.status === "rejected") k.failed = Date.now();
+    else if (due) [k.data, k.failed] = [{ ...main.value, at: Date.now() }, 0];
+    if (alerts.status === "rejected") console.error(`weather, alerts: ${alerts.reason.message}`);
+    if (!k.data) return;
+    k.data = {
+      ...k.data, air: k.data.air ?? last?.air ?? null, canada: mayBeCanada(at),
+      // A service that's down must not make a warning disappear, so the last ones stay, and the page says it couldn't check.
+      alerts: alerts.status === "fulfilled" ? alerts.value : last?.alerts ?? [], alertsChecked: alerts.status === "fulfilled",
+    };
+    if (k.asked && k.data.at - k.saved >= SAVED) {
+      k.saved = k.data.at;
+      rails.store.put(`forecast:${key}`, k.data).catch((e) => console.error(`weather: saving the forecast: ${e.message}`));
+    }
+  };
+  const load = (key, always) => {
     const k = known.get(key);
-    k.loading ??= forecast(readSpot(key), k.data)
-      .then((data) => Object.assign(k, { data, failed: 0 }), (e) => {
-        k.failed = Date.now();
-        console.error(`weather: ${e.message}`);
-      })
-      .finally(() => (k.loading = null));
-    return k.loading;
+    return (k.loading ??= renew(key, always).finally(() => (k.loading = null)));
+  };
+
+  /** What the views get. From an old one, only what's still to come. */
+  const serve = ({ hours, days, ...rest }) => {
+    const old = Date.now() - rest.at > OLD, time = there(Date.now(), rest.zone);
+    return {
+      ...rest, alerts: going(rest.alerts ?? []),
+      hours: (old ? hours.filter((h) => h.time.slice(0, 13) >= time.slice(0, 13)) : hours).slice(0, HOURS),
+      days: old ? days.filter((d) => d.date >= time.slice(0, 10)) : days,
+      notice: old ? why() ?? "Couldn't get a newer forecast. Trying again soon." : refused.own ? why() : undefined,
+    };
   };
 
   /** `wanted` is whether a screen shows it. Otherwise it's kept for a few minutes, and not renewed. */
@@ -234,13 +497,18 @@ export default function start(rails) {
     if (!readSpot(key)) throw new Sorry("That isn't a place.");
     if (!known.has(key)) {
       if (known.size >= MOST) known.delete([...known].sort(([, a], [, b]) => a.asked - b.asked)[0][0]);
-      known.set(key, { data: null, asked: 0, failed: 0, loading: null });
+      const k = { data: null, asked: 0, failed: 0, loading: null, saved: 0, before: false };
+      k.ready = rails.store.get(`forecast:${key}`).then((d) => {
+        if (useful(d) && Number.isFinite(d.at)) Object.assign(k, { data: d, saved: d.at, before: true });
+      }).catch((e) => console.error(`weather: ${e.message}`));
+      known.set(key, k);
     }
     const k = known.get(key);
     if (wanted) k.asked = Date.now();
-    const old = !k.data || Date.now() - k.data.at > FRESH;
-    if (old && Date.now() - k.failed > PAUSE) await load(key);
-    if (!k.data) throw new Sorry("Couldn't get the weather. Trying again soon.");
+    await Promise.all([k.ready, ready()]);
+    const old = !k.data || Date.now() - k.data.at > Math.max(FRESH, hasKey ? often() + 5 * 60_000 : 0) || (k.before && isDue(k) && hasKey);
+    if (old && Date.now() - k.failed > PAUSE && (canAsk("open") || (hasKey && canAsk("own")))) await load(key, true);
+    if (!useful(k.data)) throw new Sorry(why() ?? SOON);
     return k.data;
   };
 
@@ -269,12 +537,23 @@ export default function start(rails) {
     written = ids.join("\n\n");
   };
 
+  /** Saved forecasts of places that nobody has any more, or that say nothing about today. */
+  const tidy = async () => {
+    await saved();
+    const places = new Set([...wall.values()].map((w) => w.place));
+    for (const { key, value } of await rails.store.list()) {
+      const place = key.startsWith("forecast:") && key.slice(9);
+      if (place && ((!known.has(place) && !places.has(place)) || !useful(value))) await rails.store.delete(key);
+    }
+  };
+
   // The schedule. Views ask again after each refresh, so a place stays wanted for as long as a screen shows it.
   const timer = setInterval(async () => {
-    keepWall().catch((e) => console.error(`weather: ${e.message}`));
     for (const [key, k] of known) if (Date.now() - k.asked > WANTED) known.delete(key);
+    keepWall().then(tidy).catch((e) => console.error(`weather: ${e.message}`));
     if (!known.size) return;
-    await Promise.all([...known.keys()].map(load));
+    await ready();
+    await Promise.all([...known.keys()].map((key) => load(key, !hasKey)));
     rails.refresh();
   }, EVERY);
   timer.unref?.();
@@ -304,7 +583,7 @@ export default function start(rails) {
           return tell(w, await read(w.place, false), { days, hours });
         } catch (e) {
           if (!(e instanceof Sorry)) console.error(`weather: ${e.message}`);
-          return { place: w.label, called: w.name || undefined, problem: "Couldn't get the weather. Try again in a minute." };
+          return { place: w.label, called: w.name || undefined, problem: e instanceof Sorry && e.message !== SOON ? e.message : "Couldn't get the weather. Try again in a minute." };
         }
       }));
       if (forecasts.every((f) => f.problem)) throw new Error(forecasts[0].problem);
@@ -322,7 +601,7 @@ export default function start(rails) {
         if (pathname === "/forecast") {
           const [place, label, name, units] = ["place", "label", "name", "units"].map((k) => (searchParams.get(k) ?? "").slice(0, 200));
           if (label && readSpot(place)) remember({ place, label, name: name.trim(), units });
-          return Response.json(await read(place));
+          return Response.json(serve(await read(place)));
         }
       } catch (e) {
         if (!(e instanceof Sorry)) console.error(`weather: ${e.message}`);

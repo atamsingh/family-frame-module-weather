@@ -4,8 +4,13 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 import start, { describe, postalOf, readAlerts, readSpot } from "./server.js";
 
 const MIN = 60_000;
+const storeIn = (saved) => ({
+  get: async (key) => structuredClone(saved().get(key)), put: async (key, value) => void saved().set(key, structuredClone(value)),
+  list: async () => [...saved()].map(([key, value]) => ({ key, value })), delete: async (key) => void saved().delete(key),
+});
 const real = globalThis.fetch;
-let asked, down, refreshed, server;
+let asked, down, refreshed, saved, server;
+const open = () => start({ refresh: () => refreshed++, store: storeIn(() => saved) });
 
 /** Pretend services: answers by host, and any of them can be down. */
 const answer = (url) => {
@@ -37,7 +42,7 @@ const answer = (url) => {
 beforeEach(() => {
   [asked, down, refreshed] = [[], new Set(), 0];
   mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-12-25T19:15:00Z") });
-  mock.method(console, "error", () => {});
+  for (const how of ["error", "log"]) mock.method(console, how, () => {});
   globalThis.fetch = async (url) => {
     const { host } = new URL(url);
     asked.push(host);
@@ -45,7 +50,8 @@ beforeEach(() => {
     const body = answer(url);
     return body ? Response.json(body) : new Response("", { status: 404 });
   };
-  server = start({ refresh: () => refreshed++ });
+  saved = new Map();
+  server = open();
 });
 afterEach(() => {
   server.stop();

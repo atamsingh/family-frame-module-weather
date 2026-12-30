@@ -35,11 +35,11 @@ take more than half of the tile, as in the smallest one on a phone, is it just a
 
 The smallest tiles, and Compact, have no place name, but the full page does. From 6 in the evening until midnight, Compact
 shows tonight's low in place of the day's high and low. When there has been no new forecast for two hours, what it was like
-then turns quiet, and it says when that was. On a grid of 24, choose 12x4: that's as big there as 6x2 is on a grid of 12.
+then turns quiet, and every tile says from when it is. On a grid of 24, choose 12x4: that's as big there as 6x2 is on a grid of 12.
 
 The full page adds what it feels like, wind, humidity, UV, air quality, sunrise and sunset, the full text of alerts, and
-up to 16 days. It shows the place you tapped. Go back with the Back button or the wall's icon; it also goes back by
-itself after two minutes without a touch.
+up to 16 days. It shows the place you tapped. Go back with the Back button or the wall's icon. On a shared screen the frame
+also goes back by itself when nobody touches it.
 
 ![The full page, by day and at night](docs/page.png)
 
@@ -55,6 +55,30 @@ Each one on the wall has its own, so you can have home and the cottage side by s
 
 Cities everywhere work. Postal codes work for Canada, and as a bonus for the US and India.
 
+## A key of your own
+
+You don't need one. But the free forecasts have a limit for each internet address, and in the cloud, such as on Render, your
+frame shares its address with many other programs. [Open-Meteo says so itself](https://open-meteo.com/en/terms). When a tile says
+**The forecast was refused**, a key helps, because its limit is yours alone. It's from
+[Pirate Weather](https://pirateweather.net) and free:
+
+1. On [pirateweather.net](https://pirateweather.net), press **Get an API key** and make an account.
+2. Under Weather Data, press **Subscribe** at the plan called **Free**, and copy your key. It can take 20 minutes until it works.
+3. In your frame, open Settings, then Weather. Under **What it can use**, press **Add a key**. Press it again under
+   **Other keys**, give it a name, paste your key and press **Save**.
+4. You're back at Weather. Choose the key there.
+
+| | |
+|---|---|
+| Its limit | 10,000 forecasts a month. Four places get a new one every 20 minutes, and with more places it's less often |
+| What it knows | 8 days, not 16 |
+| When it fails | Open-Meteo is asked, as without a key. If the key is wrong or used up, the full page says so |
+
+The key is kept encrypted by your frame. Only `server.js` uses it, and only to ask Pirate Weather, over an encrypted connection. It
+first sends the key in a header. If that's refused, it sends it in the address, which is what Pirate Weather's documentation
+shows, and stays with what worked. The key never goes to a screen, an assistant or another service, and Weather writes neither the key
+nor that address in the frame's log.
+
 ## Ask an assistant
 
 You can also just ask Claude, or another assistant. Connect it first, in Settings, under Assistants. Then say things like:
@@ -62,6 +86,7 @@ You can also just ask Claude, or another assistant. Connect it first, in Setting
 - "Do we need umbrellas this afternoon?"
 - "What will it be like at the cottage this weekend?"
 - "How cold is it in London, England?"
+- "When will the rain stop?"
 
 When you don't name a place, it gives the weather for the places on your wall, under the names you gave them and in the
 same units. It can only look.
@@ -78,16 +103,20 @@ Don't rely on this alone for your safety.
 
 | What | From |
 |---|---|
-| Forecast, air quality and city search | [Open-Meteo](https://open-meteo.com), free for non-commercial use (CC BY 4.0) |
+| Forecast and air quality, with your key | [Pirate Weather](https://pirateweather.net) |
+| Forecast and air quality otherwise, and city search | [Open-Meteo](https://open-meteo.com), free for non-commercial use (CC BY 4.0) |
 | Alerts | [Environment and Climate Change Canada](https://api.weather.gc.ca) |
 | Postal codes | [Zippopotam.us](https://zippopotam.us) |
 
-None of them need a key. They're told the place to about a kilometre, and the postal code while you search.
+They're told the place to about a kilometre, and what you type while you search. Nothing else about you.
 
-`server.js` fetches again every 10 minutes for the places that are on a screen, and tells the screens. Forecasts aren't
-saved: after a restart, the first screen to ask gets a new one. Only the places on your wall are, with their names and
-units, so assistants also know them when no screen is on. That's in your own frame's database. It can take 20 minutes
-until a new place is saved or an old one forgotten.
+`server.js` fetches again every 10 minutes for the places that are on a screen, or every 20 with a key, and tells the screens.
+When a service refuses, it's asked again after 2 minutes, then 4, and so on up to an hour. The frame's log says which service
+the forecast comes from, and what went wrong.
+
+In your own frame's database are the places on your wall, with their names and units, so assistants also know them when no
+screen is on. The last good forecast of each is there too, saved once an hour at most, and shown after a restart as long as it says
+something about today. It can take 20 minutes until a new place is saved, or an old one forgotten.
 
 ## Themes
 

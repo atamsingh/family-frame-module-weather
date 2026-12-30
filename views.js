@@ -37,12 +37,18 @@ const css = `
   .facts .glyph { font-size: 1.15em; color: var(--dim); }
   .first.summary { color: inherit; font-weight: 600; }
   .summary { white-space: normal; text-wrap: balance; color: var(--dim); }
+  /* Small letters leave room to the right, so there the lines go on to the edge. */
+  .smaller :is(.head, .beside, .across) > .summary { text-wrap: pretty; }
 
   /* A warning gets a bar of its own under everything, so it can't be squeezed out. */
   .bar { justify-self: stretch; margin: 0 .4em .4em; padding: .2em .6em; border-radius: min(.6em, var(--radius)); text-align: center; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; text-wrap: balance; background: #ffd23e; color: #1d1600; }
   .bar .glyph { display: inline-block; vertical-align: -.12em; margin-right: .35em; stroke-width: 2.2; }
   .bar.orange { background: #f59331; color: #1d0f00; }
   .bar.red { background: #b3201e; color: #fff; }
+
+  /* When there's been no new forecast for hours, a line under everything says from when it is, and what it was like then turns quiet. */
+  .since { justify-self: stretch; padding: 0 .5em .45em; text-align: center; color: var(--dim); line-height: 1.15; white-space: nowrap; overflow: hidden; }
+  .tile.old .hero { color: var(--dim); }
 
   /* Days or hours, next to each other or one under another. */
   .strip { display: flex; gap: 1em; }
@@ -111,6 +117,7 @@ const css = `
   .page .hero > .glyph { font-size: 4.6em; stroke-width: 1.4; }
   .page .hero .temp { font-size: 3.6em; }
   .page .hero .words { font-size: 1.1em; margin-top: .3em; }
+  .page .notice { margin: 0; padding: .5em .9em; border-radius: .6em; background: var(--field); }
   .page .summary { margin: 0; font-size: 1.05em; color: inherit; text-wrap: wrap; }
   .page .facts { display: grid; gap: .6em 1em; }
   .page .facts > div { display: flex; align-items: center; gap: .6em; min-width: 0; line-height: 1.2; }
@@ -321,6 +328,13 @@ export function airWords(aqi) {
   return aqi <= 50 ? "Good" : aqi <= 100 ? "Moderate" : aqi <= 150 ? "Poor for some" : aqi <= 200 ? "Unhealthy" : aqi <= 300 ? "Very unhealthy" : "Hazardous";
 }
 
+/** What the server gave, with room for what a service didn't know, or a forecast from another version doesn't have. */
+export function whole(w) {
+  const { temp, feels } = w.now;
+  return { ...w, now: { ...w.now, feels: feels ?? temp }, hours: w.hours ?? [], alerts: w.alerts ?? [], air: w.air ?? null };
+}
+const wind = (now, read) => now.wind != null && read.speeds(now.wind, now.gust);
+
 const isWet = (icon) => icon === "rain" || icon === "snow" || icon === "storm";
 const kindOf = (h) => (h.icon === "snow" ? "Snow" : h.icon === "storm" ? "Storms" : h.icon === "rain" ? "Rain" : h.temp <= 0 ? "Snow" : "Rain");
 
@@ -328,6 +342,10 @@ const kindOf = (h) => (h.icon === "snow" ? "Snow" : h.icon === "storm" ? "Storms
 const isSnowy = ({ snow, rain }, temp) => snow >= 0.5 || (temp <= 0 && rain < 1);
 
 const OLD = 2 * 60 * 60_000; // a forecast nobody could renew for this long no longer says what it's like now
+const isOld = (w, now = Date.now()) => !!w.at && now - w.at > OLD;
+const madeAt = (w) => write(w.now.time, { weekday: "short", hour: "numeric", minute: "2-digit" });
+/** What time it is there. That's when the forecast was made, except when it's an old one. */
+const clockThere = (w, now = Date.now()) => (isOld(w, now) ? new Date(Date.parse(`${w.now.time}:00Z`) + now - w.at).toISOString().slice(0, 16) : w.now.time);
 const EVENING = 18;
 
 /**
@@ -357,7 +375,7 @@ const HOURS_AHEAD = 18;
 export function summarize(w, read) {
   const parts = [];
   const next = w.hours.slice(0, HOURS_AHEAD + 1);
-  const today = w.now.time.slice(0, 10);
+  const today = clockThere(w).slice(0, 10), old = isOld(w); // then what it was like says nothing about now
   const at = ({ time }) => {
     const hour = Number(time.slice(11, 13));
     if (hour === 0) return "midnight";
@@ -368,9 +386,9 @@ export function summarize(w, read) {
   const amount = read.amount(ahead);
   const about = amount ? `, about ${amount}` : "";
   const start = next.findIndex((h) => h.chance >= 60);
-  const best = next.reduce((a, b) => (b.chance > a.chance ? b : a));
+  const best = next.reduce((a, b) => (b.chance > a.chance ? b : a), { chance: 0 });
 
-  if (isWet(w.now.icon)) {
+  if (isWet(w.now.icon) && !old) {
     const dry = next.findIndex((h, i) => i > 0 && h.chance < 30);
     parts.push(`${w.now.condition} now${dry > 0 ? `, easing around ${at(next[dry])}` : ""}.`);
     if (amount) parts.push(`About ${amount} still to come.`);
@@ -379,6 +397,7 @@ export function summarize(w, read) {
   else if (amount) parts.push(`A little ${ahead.snow >= 0.5 ? "snow" : "rain"} is possible${about}.`);
   else parts.push(`No rain or snow expected in the next ${HOURS_AHEAD} hours.`);
 
+  if (old) return parts.join(" ");
   if (w.now.feels <= -20) parts.push("Very cold with the wind, so cover up.");
   else if (w.now.feels >= 35) parts.push("Very hot and humid, so keep cool.");
   if (w.now.gust >= 60) parts.push(`Strong gusts, up to ${read.speed(w.now.gust)}.`);
@@ -405,9 +424,11 @@ const down = (...parts) => make("div", "down", ...parts);
 const hero = (w, read, tall) => make("div", `hero show${tall ? " tall" : ""}`, glyph(w.now.icon), make("span", "", read.temp(w.now.temp)));
 const highLow = (d, read) => make("span", "", `H ${read.temp(d.high)}`, make("span", "dim", `\u2002L ${read.temp(d.low)}`));
 /** When the sun comes up or goes down next. */
-export function sunOf({ now, days: [today, tomorrow] }) {
-  if (now.time < today.sunrise) return `Sunrise ${clockOf(today.sunrise)}`;
-  return now.time < today.sunset || !tomorrow ? `Sunset ${clockOf(today.sunset)}` : `Sunrise ${clockOf(tomorrow.sunrise)}`;
+export function sunOf(w) {
+  const { days: [today, tomorrow] } = w, time = clockThere(w);
+  if (!today.sunrise || !today.sunset) return "";
+  if (time < today.sunrise) return `Sunrise ${clockOf(today.sunrise)}`;
+  return time < today.sunset || !tomorrow?.sunrise ? `Sunset ${clockOf(today.sunset)}` : `Sunrise ${clockOf(tomorrow.sunrise)}`;
 }
 const chanceOf = ({ chance }) => (chance >= 20 ? `${Math.round(chance)}%` : "");
 /** From the most to the least, one at a time. */
@@ -438,6 +459,21 @@ function warn(tile, w, { cell, rows }) {
   };
 }
 
+/** A line under everything that says from when an old forecast is: the longest one that fits. */
+function since(tile, w, { cell }, scale) {
+  const line = make("div", "since");
+  tile.classList.add("old");
+  tile.append(line);
+  const when = madeAt(w), most = Math.max(cell * 0.24 * scale, 10), least = Math.min(most, Math.max(cell * 0.15, 9));
+  for (const words of [`Forecast from ${when}`, `From ${when}`, when]) {
+    line.textContent = words;
+    for (let size = most; size >= least; size *= 0.93) {
+      line.style.fontSize = `${size}px`;
+      if (line.scrollWidth <= line.clientWidth) return;
+    }
+  }
+}
+
 /** Days or hours next to each other: a name, a picture, and a few lines. */
 const strip = (items) => make("div", "strip", ...items.map(({ name, icon, lines }) => make("div", "", make("span", "", name), glyph(icon), ...lines)));
 /** The same below each other, in columns. `columns` is how many lines each has, and "bar" is one that takes the room that's left. */
@@ -455,7 +491,7 @@ function now(box, w, { cols, rows, cell }, name, read, letters) {
   const facts = [
     fact("thermometer", Math.round(w.now.feels) !== Math.round(w.now.temp) && `Feels ${read.temp(w.now.feels)}`),
     fact(isSnowy(today, w.now.temp) ? "flake" : "drop", [chanceOf(today), read.amount(today)].filter(Boolean).join(", ")),
-    fact("wind", read.speeds(w.now.wind, w.now.gust)),
+    fact("wind", wind(w.now, read)),
     fact("sunrise", sunOf(w)),
     fact("leaf", w.air != null && `Air ${airWords(w.air).toLowerCase()}`),
     fact("uv", today.uv >= 1 && `UV ${Math.round(today.uv)}`),
@@ -512,7 +548,7 @@ function now(box, w, { cols, rows, cell }, name, read, letters) {
 /** Days next to each other in a low, wide tile, and below each other in any other. Now goes with them where there's room. */
 function days(box, w, { cols, rows, cell }, name, read, letters) {
   const wide = rows <= 4 && cols / rows >= (rows < 4 ? 1.8 : 2.5);
-  const withNow = wide ? cols >= 8 || (cols >= 6 && rows >= 3) : rows >= 4;
+  const withNow = w.days.length > 1 && (wide ? cols >= 8 || (cols >= 6 && rows >= 3) : rows >= 4);
   const from = withNow ? 1 : 0;
   const [low, high] = [Math.min(...w.days.map((d) => d.low)), Math.max(...w.days.map((d) => d.high))];
   const bar = (d) => {
@@ -563,8 +599,8 @@ function compact(box, w, { cols, rows, cell }, name, read, letters) {
   if (!about) return void say(box, { cols, rows, cell }, letters, "cloud", "The forecast is out of date");
   const { old, high, low, chance, next } = about;
   const strong = (t) => make("b", "", read.temp(t));
-  const line = (icon, ...words) => make("div", "row", glyph(icon), make("span", "", ...words));
-  const falls = chance === null ? read.amount(about) : `${Math.round(chance)}%`;
+  const line = (icon, ...words) => words[0] && make("div", "row", glyph(icon), make("span", "", ...words));
+  const falls = chance == null ? read.amount(about) : `${Math.round(chance)}%`;
   const temp = read.temp(w.now.temp);
   // Someone who wants larger letters gets fewer lines: `brief` is how many can go. With `flat`, the picture beside the temperature, it's lower still.
   const today = (more, brief = 0, flat) => make("div", "halves",
@@ -572,8 +608,8 @@ function compact(box, w, { cols, rows, cell }, name, read, letters) {
     make("div", "lines",
       high === null ? make("div", "ends", "L", strong(low), "tonight") : make("div", "ends", "H", strong(high), "L", strong(low)),
       // What it was like hours ago isn't what it's like now, so say how old it is in place of it.
-      ...(old ? [make("div", "", "Last update"), make("div", "", write(w.now.time, { weekday: "short", hour: "numeric", minute: "2-digit" }))]
-        : [brief < 2 && line("thermometer", `Feels ${read.temp(w.now.feels)}`), brief < 1 && line("wind", read.speeds(w.now.wind, w.now.gust))]),
+      ...(old ? [make("div", "", "Last update"), make("div", "", madeAt(w))]
+        : [brief < 2 && line("thermometer", `Feels ${read.temp(w.now.feels)}`), brief < 1 && line("wind", wind(w.now, read))]),
       falls && line(isSnowy(about, w.now.temp) ? "flake" : "drop", falls), more && !old && line("sunrise", sunOf(w))));
   const lined = (n) => make("div", "next", ...next.slice(0, n).flatMap((d) => [make("span", "name", weekday(d.date)), glyph(d.icon), strong(d.high), make("small", "", read.temp(d.low))]));
   const stood = (n) => strip(next.slice(0, n).map((d) => ({ name: weekday(d.date), icon: d.icon, lines: [strong(d.high), make("span", "dim", read.temp(d.low))] })));
@@ -725,15 +761,15 @@ function page(el, w, frame, name, read, opened) {
     return box;
   });
   const facts = make("div", "facts",
-    fact("wind", read.speed(w.now.wind), w.now.gust >= w.now.wind + 10 ? `${w.now.from}, gusts ${read.speed(w.now.gust)}` : `Wind from ${w.now.from}`),
+    w.now.wind != null ? fact("wind", read.speed(w.now.wind), w.now.gust >= w.now.wind + 10 ? `${w.now.from ? `${w.now.from}, gusts` : "Gusts"} ${read.speed(w.now.gust)}` : w.now.from ? `Wind from ${w.now.from}` : "Wind") : null,
     fact(snowy ? "flake" : "drop", read.amount(today) || (today.chance >= 10 ? `${Math.round(today.chance)}%` : "None"), snowy ? "Snow today" : "Rain today"),
-    fact("drop", `${Math.round(w.now.humidity)}%`, "Humidity"),
+    w.now.humidity != null ? fact("drop", `${Math.round(w.now.humidity)}%`, "Humidity") : null,
     today.uv >= 1 ? fact("uv", String(Math.round(today.uv)), "UV index") : null,
     w.air !== null ? fact("leaf", String(Math.round(w.air)), `Air: ${airWords(w.air).toLowerCase()}`) : null,
-    fact("sunrise", clockOf(today.sunrise), `Sunset ${clockOf(today.sunset)}`));
+    today.sunrise && today.sunset ? fact("sunrise", clockOf(today.sunrise), `Sunset ${clockOf(today.sunset)}`) : null);
 
   const area = make("div", "chart");
-  const next = make("section", "", make("h2", "", "Next 24 hours"),
+  const next = w.hours.length > 1 && make("section", "", make("h2", "", "Next 24 hours"),
     chartKey(), area);
 
   const [low, high] = [Math.min(...w.days.map((d) => d.low)), Math.max(...w.days.map((d) => d.high))];
@@ -753,17 +789,19 @@ function page(el, w, frame, name, read, opened) {
     return make("div", i > 7 ? "rough" : "", day, glyph(d.icon), make("span", "wet", [d.chance >= 20 ? `${Math.round(d.chance)}%` : "", amount].filter(Boolean).join(", ")), make("span", "num dim", read.temp(d.low)), track, make("span", "num", read.temp(d.high)));
   })));
 
-  const updated = w.at ? `Updated ${new Date(w.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. ` : "";
+  const old = isOld(w);
+  const notice = (old || w.notice) && make("p", "notice", [old && `This forecast is from ${madeAt(w)}.`, w.notice].filter(Boolean).join(" "));
+  const updated = w.at && !old ? `Updated ${new Date(w.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. ` : "";
   const top = make("div", "top", back, make("h1", "show", name));
-  const foot = make("div", "foot", `${updated}${w.alertsChecked ? "" : "Couldn't check for alerts just now. "}Days past a week are a rough guide. Forecast from Open-Meteo.com, alerts from Environment and Climate Change Canada.`);
-  const first = [make("div", "main", main, facts), ...alerts, make("p", "summary", summarize(w, read)), next];
+  const foot = make("div", "foot", `${updated}${w.alertsChecked ? "" : "Couldn't check for alerts just now. "}Days past a week are a rough guide. Forecast from ${w.by === "own" ? "Pirate Weather" : "Open-Meteo.com"}, alerts from Environment and Climate Change Canada.`);
+  const first = [notice, make("div", "main", main, facts), ...alerts, make("p", "summary", summarize(w, read)), next].filter(Boolean);
   const box = make("div", `page${wide ? " wide" : half ? " half" : ""}`, top, ...(wide ? [make("div", "col", ...first), make("div", "col", week)] : [...first, week]), foot);
   box.style.fontSize = `${size}px`;
   el.append(box);
   facts.style.gridTemplateColumns = `repeat(${Math.max(2, Math.min(3, Math.floor(facts.clientWidth / (size * 9))))}, minmax(0, 1fr))`;
   // The chart takes what room is left, so the page fills the screen.
   const spare = Math.min(3 * cell, Math.max(0, (rows - 0.2) * cell - box.offsetHeight - size * 8));
-  area.append(chart(w, area.clientWidth, size * 8 + (wide ? 0 : spare), size * 0.95, read, { feels: true }));
+  if (next) area.append(chart(w, area.clientWidth, size * 8 + (wide ? 0 : spare), size * 0.95, read, { feels: true }));
 }
 
 function note(el, icon, ...words) {
@@ -786,8 +824,6 @@ function say(box, { cols, rows, cell }, letters, icon, ...words) {
   settle(box, (scale) => [{ ways: cols / rows >= 2.4 ? [...beside, ...under] : [...under, ...beside] }, ...(scale > 1 ? [{ ways: plain }] : [])], cell * Math.max(0.42, Math.min(cols, rows * 1.5) * 0.06), letters, 8);
 }
 
-const IDLE = 2 * 60_000;
-
 export function mount(el, frame) {
   const { settings, view } = frame;
   const scale = frame.text ?? 1; // a frame from before this doesn't have it
@@ -800,6 +836,9 @@ export function mount(el, frame) {
   let error = null;
   let retry;
   let gone = false;
+
+  /** What's wrong, and what to do about it, each on its own. */
+  const problem = () => (error ?? "Getting the weather…").split(/(?<=\.) /).map((t) => t.replace(/\.$/, ""));
 
   const draw = () => {
     if (gone) return;
@@ -814,21 +853,23 @@ export function mount(el, frame) {
       back.onclick = () => frame.close();
       box.append(make("div", "top", back, make("h1", "show", place ? name : "Weather")));
       root.append(box);
-      return void (place ? note(box, "cloud", error ?? "Getting the weather…") : note(box, "cloud-sun", "No place yet", "In Settings, press Arrange the wall, then press the weather to choose one."));
+      return void (place ? note(box, "cloud", ...problem()) : note(box, "cloud-sun", "No place yet", "In Settings, press Arrange the wall, then press the weather to choose one."));
     }
     const tile = make("button", "tile");
     tile.type = "button";
+    tile.classList.toggle("smaller", scale < 1);
     tile.onclick = () => frame.openFull();
     const room = make("div", "room");
     tile.append(room);
     root.append(tile);
     if (data) {
       tile.setAttribute("aria-label", `${name}: ${read.temp(data.now.temp)}, ${data.now.condition}${data.alerts.length ? `, ${data.alerts[0].title}` : ""}. Open the forecast`);
+      if (view !== "compact" && isOld(data)) since(tile, data, frame, scale); // compact says so itself
       const bar = warn(tile, data, frame);
       return { now, days, hours, compact }[view](room, data, frame, name, read, { scale, bar });
     }
     const letters = { scale, bar: () => {} };
-    if (place) say(room, frame, letters, "cloud", error ?? "Getting the weather…");
+    if (place) say(room, frame, letters, "cloud", ...problem());
     else say(room, frame, letters, "cloud-sun", "Choose a place", frame.cols * frame.rows > 6 ? "Press Arrange the wall, then press this tile" : "");
   };
 
@@ -837,7 +878,7 @@ export function mount(el, frame) {
     try {
       // The rest is only for assistants, so they know the places on the wall by the same names. Examples aren't on it.
       const more = frame.example ? {} : { label: place.label, name: settings.name.trim(), units: settings.units };
-      data = await frame.call(`forecast?${new URLSearchParams({ place: place.value, ...more })}`);
+      data = whole(await frame.call(`forecast?${new URLSearchParams({ place: place.value, ...more })}`));
       error = null;
     } catch (e) {
       error = e.message;
@@ -856,22 +897,9 @@ export function mount(el, frame) {
   // The compact view goes by the time: evening and midnight also come when there's no new forecast.
   const clock = view === "compact" ? setInterval(draw, 10 * 60_000) : undefined;
 
-  // The full page goes back to the wall by itself, so the wall is never left on it.
-  let idle;
-  const wake = () => {
-    clearTimeout(idle);
-    idle = setTimeout(() => frame.close(), IDLE);
-  };
-  const signs = ["pointerdown", "pointermove", "wheel", "touchmove", "keydown"];
-  if (full) {
-    wake();
-    for (const s of signs) addEventListener(s, wake, { passive: true });
-  }
   return () => {
     gone = true;
     clearTimeout(retry);
-    clearTimeout(idle);
     clearInterval(clock);
-    for (const s of signs) removeEventListener(s, wake);
   };
 }

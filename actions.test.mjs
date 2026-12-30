@@ -37,13 +37,13 @@ const answer = (url) => {
 };
 const open = () => start({
   refresh() {},
-  store: { get: async (key) => structuredClone(saved.get(key)), put: async (key, value) => { writes++; saved.set(key, structuredClone(value)); } },
+  store: { get: async (key) => structuredClone(saved.get(key)), put: async (key, value) => { writes += key === "wall"; saved.set(key, structuredClone(value)); }, list: async () => [...saved].map(([key, value]) => ({ key, value })), delete: async (key) => void saved.delete(key) },
 });
 
 beforeEach(() => {
   [asked, down, saved, writes] = [[], new Set(), new Map(), 0];
   mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-12-25T19:15:00Z") });
-  mock.method(console, "error", () => {});
+  for (const how of ["error", "log"]) mock.method(console, how, () => {});
   globalThis.fetch = async (url) => {
     const { host } = new URL(url);
     asked.push(host);
@@ -143,7 +143,7 @@ test("a view from before this, or an example, leaves no place", async () => {
   await server.fetch(new Request("http://module/forecast?place=50.00,-80.00"));
   await tile("nonsense", "Nonsense");
   await later(10);
-  assert.equal(saved.size, 0);
+  assert.ok(!saved.has("wall"));
 });
 
 test("when a service is down it says so, and one place doesn't take the other with it", async () => {
@@ -158,7 +158,7 @@ test("when a service is down it says so, and one place doesn't take the other wi
   // An old forecast says that it's old, and leaves out what has been.
   mock.timers.setTime(Date.now() + 26 * 60 * MIN);
   const [old] = (await ask({ place: "home", hours: true })).forecasts;
-  assert.deepEqual([old.note, old.days[0].date, old.hours, old.now.time], ["There's been no newer forecast since then.", "2026-12-26", [], "2026-12-25T14:15"]);
+  assert.deepEqual([old.note, old.days[0].date, old.hours[0].time, old.now.time], ["There's been no newer forecast since then.", "2026-12-26", "2026-12-26T16:00", "2026-12-25T14:15"]);
 });
 
 test("a check for alerts that failed isn't the same as no alerts", async () => {

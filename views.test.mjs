@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { choose, example, hoursApart, outlook, reader, summarize, sunOf, timesAsLarge } from "./views.js";
+import { choose, example, hoursApart, outlook, reader, summarize, sunOf, timesAsLarge, whole } from "./views.js";
 
 test("numbers in both kinds of units", () => {
   const [metric, us] = [reader("metric"), reader("us")];
@@ -147,4 +147,19 @@ test("every tile can be all of its listed sizes and what's between its smallest 
   for (const { id, sizes, min, max } of views.filter((v) => v.id !== "page")) {
     for (const size of sizes) assert.ok(read(size).every((n, i) => n >= read(min)[i] && n <= read(max)[i]), `${id} ${size}`);
   }
+});
+
+test("an old forecast is about today, not about the day it's from", () => {
+  const w = { ...example(), at: Date.now() - 15 * HOUR }; // made at 10:00 on the 14th, so it's 1:00 on the 15th
+  Object.assign(w.now, { icon: "rain", condition: "Rain", gust: 90 });
+  w.days = w.days.slice(1);
+  w.hours = w.hours.slice(15).map((h, i) => ({ ...h, chance: i > 2 ? 80 : 0, rain: 0 }));
+  assert.equal(summarize(w, reader("metric")), "Rain likely from 4 AM.");
+  assert.match(sunOf(w), /^Sunrise 5:52/);
+});
+
+test("what a service doesn't know breaks nothing", () => {
+  const w = whole({ at: Date.now(), now: { time: "2027-05-14T10:00", icon: "sun", condition: "Sunny", temp: 3 }, days: [{ date: "2027-05-14", icon: "sun", low: 1, high: 5 }] });
+  assert.deepEqual([w.now.feels, w.hours, w.alerts, w.air, sunOf(w)], [3, [], [], null, ""]);
+  assert.equal(summarize(w, reader("metric")), "No rain or snow expected in the next 18 hours.");
 });
