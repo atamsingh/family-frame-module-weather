@@ -87,10 +87,59 @@ const css = `
   .next b { justify-self: end; color: var(--ink); }
   .next small { font-size: .92em; }
   .larger .next small { font-size: 1em; }
+  .next .wet { font-size: .92em; }
   .next .name { max-width: 5em; overflow: hidden; text-overflow: ellipsis; }
   .old .sky { color: var(--dim); }
 
-  .chart-tile { width: 100%; height: 100%; padding: .5em .6em .35em; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: .3em; line-height: 1.2; }
+  /* Several parts in one tile: now, the hours and the days, under each other or in two halves. What can grow takes the room that's left. */
+  .board { display: flex; flex-direction: column; gap: .5em; text-align: left; min-width: 0; min-height: 0; }
+  .fit.board.spread { justify-content: space-between; }
+  .pair { display: flex; align-items: stretch; gap: 1.1em; min-height: 0; }
+  .pair > * { flex: 1 1 auto; }
+  .pair > .board { justify-content: space-evenly; }
+  .pair > .rule, .board > .rule { flex: none; }
+  .pair > .down { justify-content: space-evenly; }
+  .board > .pair { flex: 1 1 auto; }
+  .board > .rule { width: auto; height: max(1px, .06em); margin: 0; }
+  .lead { display: flex; align-items: center; gap: .3em 1em; }
+  .lead > .facts { margin-left: auto; }
+  /* A long name has a little more room in a wide one. */
+  .roomy > .lead > .words > .place { min-width: min(100%, 9em); width: auto; max-width: 9em; }
+  .lead > .col { display: grid; gap: .2em; }
+  .board .words { gap: 0; }
+  .board .facts { gap: .12em 1.1em; }
+  .board > .facts { justify-content: space-between; }
+  .facts.odd > :last-child { grid-column: 1 / -1; }
+  .list > .amount { justify-self: start; }
+  .board > .summary { width: 0; min-width: 100%; text-wrap: pretty; font-weight: 600; color: inherit; }
+  .pair > .strip:not(.tall), .board > :only-child:not(.list):not(.tall) { margin-block: auto; }
+  .pair > .halves { justify-content: center; }
+  /* The picture small above the temperature, so that stays large where there's little width. */
+  .hero.over { flex-direction: column; gap: 0; }
+  .hero.over > .glyph { font-size: .62em; }
+  .down.brief { gap: .15em; }
+  .brief .facts { gap: .1em .9em; }
+  /* In a narrow one it's as light as it's always been, so that it mostly stays one line. */
+  .board:not(.roomy) > .summary { font-weight: inherit; font-size: .9em; }
+  .spot { flex: 2 1 auto; position: relative; }
+  .spot > svg { position: absolute; inset: 0; }
+  .list.close { gap: .06em .6em; }
+  .list.close .glyph { font-size: 1.3em; margin-block: -.05em; }
+  .board .list { flex: 1 1 auto; align-content: space-evenly; }
+  .list .less, .strip .less { font-size: .88em; }
+  /* All as wide as the widest, so hours and days stand in even columns. */
+  .strip.even { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: 0 .3em; flex: none; }
+  .strip.even > div { display: flex; flex-direction: column; align-items: center; gap: .08em; line-height: 1.15; }
+  .strip.even .glyph { font-size: 1.5em; }
+  .strip.tall { flex: 1 1 auto; align-self: stretch; }
+  .upright { position: relative; flex: 1 1 auto; width: .4em; min-height: 2em; margin: .15em 0; border-radius: .4em; background: var(--line); }
+  .upright > .range { inset: auto 0; min-width: 0; min-height: .4em; }
+  .range.dot { inset: 50% auto auto 0; width: .7em; height: .7em; margin-top: -.35em; }
+  .lot { display: flex; flex-direction: column; justify-content: space-evenly; gap: .4em; }
+
+  .chart-tile { width: 100%; height: 100%; padding: .5em .6em .35em; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: .3em; line-height: 1.2; }
+  .after { display: grid; gap: .5em; }
+  .after .upright { min-height: 3.5em; }
   .chart-tile .head { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3em; }
   .chart-tile .head > .row { justify-content: space-between; white-space: nowrap; }
   .chart-tile .place { flex: none; min-width: 0; width: auto; max-width: 9em; }
@@ -192,6 +241,7 @@ const PATHS = {
   thermometer: '<path d="M14.8 13.8V5.300a2.800 2.800 0 0 0-5.600 0v8.500a4.600 4.600 0 1 0 5.600 0zM12 9v8.500"/>',
   leaf: '<path d="M5 19c0-9 5-13.500 14.500-14C20 14 16 19 9 18.500M5 20.500c1.500-4 4-7 8-9"/>',
   sunrise: '<path d="M3 18h18M6.500 18a5.500 5.500 0 0 1 11 0M12 4v5M9.500 6.300L12 4l2.500 2.300M4 11.500l1.300 1.100M20 11.500l-1.300 1.100"/>',
+  sunset: '<path d="M3 18h18M6.500 18a5.500 5.500 0 0 1 11 0M12 4v5M9.500 6.700L12 9l2.500-2.300M4 11.500l1.300 1.100M20 11.500l-1.300 1.100"/>',
   uv: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M5.600 18.400L7 17M17 7l1.400-1.400"/>',
   back: '<path d="M14.500 5.500L8 12l6.500 6.500"/>',
   more: '<path d="M9.500 5.500L16 12l-6.500 6.500"/>',
@@ -268,7 +318,7 @@ function settle(box, choicesFor, most, letters, biggest = 7, usual) {
   const big = (inner, n) => inner.style.setProperty("--big", n);
   let { size, hero } = usual ?? {}, way, times = 1, heroTimes = 1;
   if (!usual) {
-    ({ way, size } = choose(choicesFor(1), (w) => Math.min(most, sizeIn(box, show(w)))));
+    ({ way, size } = choose(choicesFor(1), (w) => Math.min(w.most ?? most, sizeIn(box, show(w)))));
     const inner = show(way);
     if (inner.querySelector(".hero")) {
       hero = Number(inner.style.getPropertyValue("--big")) || 3;
@@ -306,11 +356,32 @@ function settle(box, choicesFor, most, letters, biggest = 7, usual) {
   inner.style.fontSize = `${size * times}px`;
   inner.style.padding = `${box.clientHeight * 0.045}px ${box.clientWidth * 0.04}px`;
   inner.classList.add("spread");
+  for (const spot of inner.querySelectorAll(".spot")) spot.fill(size * times);
   return times;
 }
 
 /** The smallest text that's still easy to read from a few steps away. On a phone cells are tiny, but text shouldn't be. */
 const readable = (cell) => Math.max(cell * 0.25, 13);
+/** The smallest in a tile that tells a lot: what's read first is still 20 pixels in a cell of 90, and what's smaller than that 16. */
+const close = (cell) => Math.max(cell * 0.228, 13);
+
+/** The same, but in a `low` tile with a line or a warning under it no larger than four lines leave room for. */
+const lowest = (box, size, low) => (low ? Math.min(size, (box.clientHeight * 0.88) / 5.1) : size);
+
+/** How wide an hour in the chart is, and an hour or a day in a row of them, in letters. */
+const SLOT = 2.5, COLUMN = 2.7;
+/** Every how many hours the chart has a number: every two wherever those fit. */
+export const stepIn = (width, f, slot = SLOT) => [2, 3, 4, 6].find((s) => width / (24 / s + 1) >= f * slot - 0.01) ?? 6;
+/**
+ * Which of `counts`, from the most to the fewest, have room when each takes `slot` of `room`: the most that do, or with `all`, also every
+ * smaller one, for when people want larger letters.
+ */
+export function fitting(counts, room, slot, all = false) {
+  const fit = counts.filter((n) => n * slot <= room + 0.01);
+  return all ? fit : fit.slice(0, 1);
+}
+/** The hours that are still to come at the place, also in a forecast that's been waiting for a new one. */
+export const upcoming = (w, now = Date.now()) => w.hours.filter((h) => h.time > clockThere(w, now));
 
 // ---- words and numbers
 
@@ -338,6 +409,8 @@ export function reader(units) {
 /** The place's own times come without an offset; reading them as UTC, and writing them as UTC, keeps them as they are. */
 const write = (time, options) => new Intl.DateTimeFormat([], { timeZone: "UTC", ...options }).format(new Date(`${time.length === 10 ? `${time}T12:00` : time}:00Z`));
 const hourOf = (time) => write(time, { hour: "numeric" });
+/** As short as it goes, like "4p". */
+const shortHour = (time) => hourOf(time).replace(/\s?([AP])M$/i, (_, a) => a.toLowerCase());
 const clockOf = (time) => write(time, { hour: "numeric", minute: "2-digit" });
 const weekday = (date) => write(date, { weekday: "short" });
 
@@ -483,6 +556,7 @@ export function sunOf(w) {
   if (time < today.sunrise) return `Sunrise ${clockOf(today.sunrise)}`;
   return time < today.sunset || !tomorrow?.sunrise ? `Sunset ${clockOf(today.sunset)}` : `Sunrise ${clockOf(tomorrow.sunrise)}`;
 }
+const sunIcon = (w) => (sunOf(w).startsWith("Sunset") ? "sunset" : "sunrise");
 const chanceOf = ({ chance }) => (chance >= 20 ? `${Math.round(chance)}%` : "");
 /** From the most to the least, one at a time. */
 const downTo = (most, least) => Array.from({ length: Math.max(0, most - least + 1) }, (_, i) => most - i);
@@ -553,7 +627,7 @@ function soonLine(tile, first, { rows, cell }, scale) {
 }
 
 /** Days or hours next to each other: a name, a picture, and a few lines. */
-const strip = (items) => make("div", "strip", ...items.map(({ name, icon, lines }) => make("div", "", make("span", "", name), glyph(icon), ...lines)));
+const strip = (items) => make("div", "strip", ...items.map(({ name, icon, lines }) => make("div", "", make("span", "", name), glyph(icon), ...lines.filter(Boolean))));
 /** The same below each other, in columns. `columns` is how many lines each has, and "bar" is one that takes the room that's left. */
 function list(items) {
   const box = make("div", "list", ...items.flatMap(({ name, icon, lines }) => [make("span", "name", name), glyph(icon), ...lines]));
@@ -563,6 +637,54 @@ function list(items) {
   return box;
 }
 
+/** Hours or days next to each other in even columns. `tall` ones have a part that takes the height that's left. */
+const even = (items, tall) => {
+  const box = strip(items);
+  box.classList.add("even");
+  box.classList.toggle("tall", !!tall);
+  return box;
+};
+const board = (...parts) => make("div", "board", ...parts);
+/** A picture and a few words for each of `all`, in columns. */
+function factGrid(all, columns) {
+  const grid = make("div", "facts", ...all.map(([icon, words]) => make("div", "row", glyph(icon), make("span", "", words))));
+  grid.style.gridTemplateColumns = `repeat(${columns}, auto)`;
+  return grid;
+}
+const pair = (...parts) => make("div", "pair", ...parts);
+const rule = () => make("div", "rule");
+/** Marks a way as one that tells a lot, so its letters needn't get large: the room is for the picture, the temperature and the chart. */
+const upTo = (most, way) => Object.assign(way, { most });
+
+/** Every `apart` hours from the next one on, `count` of them, next to each other. */
+function hourStrip(w, count, read) {
+  const left = upcoming(w), apart = hoursApart(count, left.length), some = left.filter((_, i) => i % apart === 0).slice(0, count), wet = some.some(chanceOf);
+  return even(some.map((h) => ({ name: shortHour(h.time), icon: h.icon, lines: [make("b", "", read.temp(h.temp)), wet && make("span", "wet less", chanceOf(h) || "\u00a0")] })));
+}
+/** The chart of the next 24 hours, in a part of a tile: at least `points` numbers wide. It's drawn when its size is known. */
+function spot(w, points, read, options = {}) {
+  const el = make("div", "chart spot");
+  el.style.minWidth = `${points * SLOT}em`;
+  el.style.minHeight = `${options.icons ? LOWEST + 1.8 : LOWEST}em`;
+  el.fill = (f) => el.replaceChildren(chart(w, el.clientWidth, el.clientHeight, f, read, { each: SLOT, ...options, icons: el.clientHeight >= f * (LOWEST + 1.75) }));
+  return el;
+}
+/** Where a day is between the coldest and the warmest of all: two shares, from either end. */
+const spanOf = (all) => {
+  const low = Math.min(...all.map((d) => d.low)), high = Math.max(...all.map((d) => d.high)), share = (n) => `${(n / Math.max(1, high - low)) * 100}%`;
+  return (d) => [share(d.low - low), share(high - d.high)];
+};
+/** Days next to each other. With `bar`, each has its range between the high and the low. */
+function dayStrip(all, read, { bar = false, wet = true } = {}) {
+  const span = spanOf(all), some = wet && all.some(chanceOf);
+  const upright = (d) => {
+    const range = make("div", "range");
+    [range.style.bottom, range.style.top] = span(d);
+    return make("div", "upright", range);
+  };
+  return even(all.map((d) => ({ name: d.name ?? weekday(d.date), icon: d.icon, lines: [make("b", "", read.temp(d.high)), bar && upright(d), make("span", "dim", read.temp(d.low)), some && make("span", "wet less", chanceOf(d) || "\u00a0")] })), bar);
+}
+
 function now(box, w, { cols, rows, cell }, name, read, letters) {
   const today = w.days[0];
   const fact = (icon, words) => words && [icon, words];
@@ -570,19 +692,22 @@ function now(box, w, { cols, rows, cell }, name, read, letters) {
     fact("thermometer", Math.round(w.now.feels) !== Math.round(w.now.temp) && `Feels ${read.temp(w.now.feels)}`),
     fact(isSnowy(today, w.now.temp) ? "flake" : "drop", [chanceOf(today), read.amount(today)].filter(Boolean).join(", ")),
     fact("wind", wind(w.now, read)),
-    fact("sunrise", sunOf(w)),
+    fact(sunIcon(w), sunOf(w)),
     fact("leaf", w.air != null && `Air ${airWords(w.air).toLowerCase()}`),
     fact("uv", today.uv >= 1 && `UV ${Math.round(today.uv)}`),
   ].filter(Boolean);
   const least = readable(cell);
 
   /** Everything there's to say, `count` facts of it, in every way it could go. */
-  const ways = ({ count = 0, words = ["name", "condition", "ends"], summary = false, big = 3 }) => {
+  const ways = ({ count = 0, brief = false, words = ["name", "condition", "ends"], summary = false, big = 3 }) => {
     const said = () => words.length > 0 && make("div", "words", words.includes("name") && make("span", "place", name), words.includes("condition") && make("span", "", w.now.condition), words.includes("ends") && highLow(today, read));
     const known = (columns) => {
       if (!count) return null;
-      const grid = make("div", "facts", ...facts.slice(0, count).map(([icon, t]) => make("div", "row", glyph(icon), make("span", "", t))));
-      grid.style.gridTemplateColumns = `repeat(${columns}, auto)`;
+      // In a small tile the chance of rain says enough, and if there's room for only one thing, it's that.
+      const short = brief && chanceOf(today) ? facts.map((f) => (f[0] === "drop" || f[0] === "flake" ? [f[0], chanceOf(today)] : f)) : facts;
+      const some = brief && count === 1 && chanceOf(today) ? [short.find((f) => f[1] === chanceOf(today))] : short.slice(0, count);
+      const grid = factGrid(some, columns);
+      grid.classList.toggle("odd", columns === 2 && some.length % 2 === 1);
       return grid;
     };
     const sentence = (wide) => {
@@ -608,74 +733,183 @@ function now(box, w, { cols, rows, cell }, name, read, letters) {
     const all = cols / rows >= 1.8 ? [...next, ...above] : cols / rows >= 1.15 ? [...above, ...next] : [...above.slice(2), ...above.slice(0, 2)];
     return all.map((make) => () => {
       const inner = make();
+      inner.classList.toggle("brief", brief);
       inner.style.setProperty("--big", big);
       return inner;
     });
   };
-  settle(box, (scale) => [
-    ...(letters.next ? [] : [{ least: least * 1.15, ways: ways({ count: 6, summary: true, big: 4 }) }]),
-    { least: least * 1.1, ways: ways({ count: 6, big: 4 }) },
-    { least: least * 1.1, ways: ways({ count: 3, big: 3.5 }) },
-    { least: least * 1.05, ways: ways({ count: 1 }) },
-    { least, ways: ways({}) },
-    { least, ways: ways({ words: ["condition", "ends"], big: 2.4 }) },
-    { least: least * 0.7, ways: ways({ words: ["ends"], big: 2.2 }) },
-    // Someone who wants larger letters wants to read something.
-    ...(scale > 1 ? [] : [{ ways: ways({ words: [], big: 2.2 }) }]),
-  ], cell * Math.max(0.42, Math.min(cols, rows * 1.5) * 0.05), letters, 9);
+  const em = close(cell), known = w.days.length - 1, ahead = upcoming(w).length, tall = rows >= cols * 1.4;
+  const pieces = (scale) => {
+    const wide = (box.clientWidth * 0.9) / (em * Math.min(scale, 1)), larger = scale > 1;
+    // From across the room it's still the temperature that's seen first, so a larger tile starts with a larger one.
+    const low = cols / rows >= 2.2, big = Math.max(3.4, Math.min(8, Math.min(cols, rows * 1.5) * (low ? 0.8 : 0.9)));
+    // The arrow in the picture tells whether the sun goes up or down, so when it's `short` the word can go.
+    const factsIn = (count, columns, short) => factGrid(facts.slice(0, count).map(([icon, t]) => [icon, short && icon.startsWith("sun") ? t.replace(/^\S+ /, "") : t]), columns);
+    const over = () => {
+      const el = hero(w, read);
+      el.classList.add("over");
+      return el;
+    };
+    const words = () => make("div", "words", make("span", "place", name), make("span", "", w.now.condition), highLow(today, read));
+    const sentence = () => !letters.next && make("div", "summary", summarize(w, read));
+    /** The ways to put now on top: the facts beside it, or under it, or everything beside a picture that stands on the temperature. */
+    const tops = (count) => [
+      ...[1, 2].map((columns) => () => [make("div", "lead", hero(w, read), words(), factsIn(count, columns))]),
+      ...[3, 2].map((columns) => () => [make("div", "lead", hero(w, read), words()), factsIn(count, columns)]),
+      () => [make("div", "lead", over(), words(), factsIn(count, 1, true))],
+      () => [make("div", "lead", over(), make("div", "col", words(), factsIn(count, 1, true)))],
+      () => [make("div", "lead", over(), words(), factsIn(count, 2, true))],
+      () => [make("div", "lead", hero(w, read), words()), factsIn(count, 3, true)],
+    ];
+    const way = (make, large = big) => upTo(cell * 0.3, () => {
+      const inner = make();
+      inner.classList.toggle("roomy", wide >= 30);
+      inner.style.setProperty("--big", inner.querySelector(".over") ? Math.min(large, rows < 3 ? 3.9 : 4.2) : large);
+      return inner;
+    });
+    const chartWide = (room) => (w.hours.length >= 13 ? fitting([13, 9, 7], room, SLOT, larger) : []);
+    const stripWide = (room) => fitting(downTo(Math.min(12, ahead), 3), room, COLUMN).slice(0, 1);
+    const daysIn = () => {
+      if (rows < 6 || known < 2) return [];
+      if (tall) return downTo(Math.min(10, known), 3).map((n) => () => dayList(w, w.days.slice(1, n + 1), read, ["wet", "low", "bar", "high"]));
+      return fitting(downTo(Math.min(10, known), 3), wide, COLUMN).map((n) => () => dayStrip(w.days.slice(1, n + 1), read, { bar: rows >= 8 }));
+    };
+    const half = wide * 0.51;
+    /** Now, then what's given, from top to bottom, or with the hours beside it. */
+    const all = (count, said, hourly, days, large) => tops(count).slice(0, days ? 4 : 8).map((top) => way(() => board(...top(), said && sentence(), hourly(), days && rule(), days?.()), large));
+    const halves = (count, said, hourly) => tops(count).slice(2).map((top) => way(() => pair(board(...top(), said && sentence()), rule(), hourly())));
+    const chartsIn = (room) => chartWide(room).map((n) => () => spot(w, n, read, { icons: true })), stripsIn = (room) => (ahead < 3 ? [] : stripWide(room).map((n) => () => hourStrip(w, n, read)));
+    const full = rows < 3 ? [] : [...chartsIn(wide), ...stripsIn(wide)], strips = low ? stripsIn(half) : stripsIn(wide), put = low ? halves : all;
+    return {
+      most: [
+        ...full.flatMap((c) => daysIn().map((d) => ({ least: em, ways: all(6, true, c, d) }))),
+        // In a low one a row of hours leaves more room for the temperature than the chart does.
+        ...(low && rows <= 4 ? [6.5, 5.5].flatMap((large) => stripsIn(wide).map((c) => ({ least: em, ways: all(6, true, c, undefined, large) }))) : []),
+        ...full.map((c) => ({ least: em, ways: all(6, true, c) })),
+        // On a day with more to tell, a temperature that's less large is still the largest by far.
+        ...(rows === 3 || rows === 4 ? [4.2, 3.7].flatMap((large) => stripsIn(wide).map((c) => ({ least: em, ways: all(6, true, c, undefined, large) }))) : []),
+        // Too low for that: the hours beside it.
+        ...(low && rows > 2 ? [...chartsIn(half), ...strips].map((c) => ({ least: em, ways: halves(6, true, c) })) : []),
+      ],
+      inRow: (count) => [{ least: em, ways: tops(count).slice(4, 5).map((top) => way(() => board(...top()))) }],
+      // In a small one the hours go before the rest of the facts, but after what it has always told.
+      some: (count) => strips.map((c) => ({ least: em, ways: [...put(count, false, c), ...(low && cols >= 6 ? beside(count) : [])] })),
+    };
+    /** All in one row: now, the facts and the hours. */
+    function beside(count) {
+      return fitting([8, 7, 6, 5, 4, 3], wide - 24, COLUMN).map((n) => way(() => pair(make("div", "lead", hero(w, read), words(), factsIn(count, 1)), rule(), hourStrip(w, n, read))));
+    }
+  };
+  settle(box, (scale) => {
+    const { most, some, inRow } = pieces(scale);
+    return [
+      ...most,
+      ...(rows < 3 ? some(3) : []), // so low that the hours fit beside it better than a sentence does
+      ...(letters.next ? [] : [{ least: em, ways: ways({ count: 6, summary: true, big: 4 }) }]),
+      ...some(6),
+      ...(cols < 6 ? some(3) : []),
+      { least: em, ways: ways({ count: 6, big: 4 }) },
+      ...some(3),
+      ...(rows < 3 ? inRow(3) : []),
+      { least: em, ways: ways({ count: 3, big: 3.2 }) },
+      { least: em, ways: ways({ count: 3, brief: true, big: 3 }) },
+      { least: em, ways: ways({ count: 3, words: ["condition", "ends"], big: 3.2 }) },
+      { least: em, ways: ways({ count: 1 }) },
+      { least, ways: ways({}) },
+      { least, ways: ways({ words: ["condition", "ends"], big: 2.4 }) },
+      { least: em, ways: ways({ count: 1, brief: true, words: ["ends"], big: 2.2 }) },
+      { least: least * 0.7, ways: ways({ words: ["ends"], big: 2.2 }) },
+      // Someone who wants larger letters wants to read something.
+      ...(scale > 1 ? [] : [{ ways: ways({ words: [], big: 2.2 }) }]),
+    ];
+  }, cell * Math.max(0.42, Math.min(cols, rows * 1.5) * 0.05), letters, 9);
 }
 
-/** Days next to each other in a low, wide tile, and below each other in any other. Now goes with them where there's room. */
-function days(box, w, { cols, rows, cell }, name, read, letters) {
-  const wide = rows <= 4 && cols / rows >= (rows < 4 ? 1.8 : 2.5);
-  const withNow = w.days.length > 1 && (wide ? cols >= 8 || (cols >= 6 && rows >= 3) : rows >= 4);
-  const from = withNow ? 1 : 0;
-  const [low, high] = [Math.min(...w.days.map((d) => d.low)), Math.max(...w.days.map((d) => d.high))];
-  const bar = (d) => {
-    const range = make("div", "range");
-    range.style.left = `${((d.low - low) / Math.max(1, high - low)) * 100}%`;
-    range.style.right = `${((high - d.high) / Math.max(1, high - low)) * 100}%`;
-    return make("div", "track", range);
+/** Days under each other: a name, a picture and the `lines` that are asked for. */
+function dayList(w, all, read, lines) {
+  const span = spanOf(w.days), today = w.days[0];
+  const cells = {
+    wet: (d) => make("span", "wet less", chanceOf(d) || "\u00a0"),
+    amount: (d) => make("span", "wet less amount", [chanceOf(d), read.amount(d)].filter(Boolean).join(", ") || "\u00a0"),
+    low: (d) => make("span", "dim", read.temp(d.low)),
+    high: (d) => make("b", "", read.temp(d.high)),
+    bar: (d) => {
+      const range = make("div", "range");
+      [range.style.left, range.style.right] = span(d);
+      return make("div", "track", range);
+    },
   };
-  const day = (d, i, lines) => ({ name: i + from ? weekday(d.date) : "Today", icon: d.icon, lines });
-  const hot = (d) => make("b", "", read.temp(d.high)), cold = (d) => make("span", "dim", read.temp(d.low));
-  const wet = (d, amount) => make("span", "wet", amount ? [chanceOf(d), read.amount(d)].filter(Boolean).join(", ") : chanceOf(d) || "\u00a0");
-  const some = (n, lines) => w.days.slice(from, from + n).map((d, i) => day(d, i, lines(d)));
-  const words = () => make("div", "words", make("span", "place", name), make("span", "", w.now.condition), highLow(w.days[0], read));
+  const box = list(all.map((d) => ({ name: d === today ? "Today" : weekday(d.date), icon: d.icon, lines: lines.map((key) => cells[key](d)) })));
+  box.classList.add("close");
+  return box;
+}
 
-  const least = readable(cell);
+/**
+ * Days under each other, or next to each other in a low, wide tile. Now goes with them where there's room, then the day it is gets a row of its
+ * own too, and then come the next 24 hours.
+ */
+function days(box, w, { cols, rows, cell }, name, read, letters) {
+  const wide = rows <= 4 && cols / rows >= [1.8, 1.8, 1.8, 2.3, 2.5][rows];
+  const withNow = w.days.length > 1 && (rows >= 4 || cols >= 8 || (cols >= 6 && rows >= 3));
+  const from = withNow ? 1 : 0, today = w.days[0], em = close(cell);
+  const words = (ends) => make("div", "words", make("span", "place", name), make("span", "", w.now.condition), ends ? highLow(today, read) : make("span", "", `Feels ${read.temp(w.now.feels)}`));
+  const facts = (columns) => {
+    const all = [["wind", wind(w.now, read)], [sunIcon(w), sunOf(w)], ["leaf", w.air != null && `Air ${airWords(w.air).toLowerCase()}`], ["uv", today.uv >= 1 && `UV ${Math.round(today.uv)}`]].filter(([, t]) => t);
+    return all.length > 0 && factGrid(all, columns);
+  };
+  const sentence = () => !letters.next && make("div", "summary", summarize(w, read));
+
   const choicesFor = (scale) => {
-    const room = Math.floor((wide ? box.clientWidth : box.clientHeight) / (least * Math.min(scale, 1) * (wide ? 2.6 : 1.45)));
-    const most = Math.min(wide && rows >= 4 && scale >= 1 ? 5 : 10, w.days.length - from, Math.max(1, room));
-    return downTo(most, Math.min(most, scale > 1 ? 1 : 2)).flatMap((n) => {
-      // With five days, larger letters come before more of them. A narrow tile can't have those anyway.
-      const large = least * (n <= 3 || cols <= 3 ? 1 : wide && rows >= 4 ? 1.25 : n <= 5 ? 1 : cols <= 5 || rows <= 2 ? 1.05 : wide ? 1.35 : 1.2);
-      if (wide) {
-        const way = (lines) => (withNow ? [down, across] : [across]).map((put) => () => across(withNow && put(hero(w, read), words()), strip(some(n, lines))));
-        return [
-          ...(rows >= 3 && w.days.slice(from, from + n).some(chanceOf) ? [{ least: large, ways: way((d) => [hot(d), cold(d), wet(d)]) }] : []),
-          { least: large, ways: way((d) => [hot(d), cold(d)]) },
-          ...(scale > 1 ? [{ ways: way((d) => [hot(d)]) }] : []),
-        ];
-      }
-      const way = (lines) => {
-        const all = () => list(some(n, lines));
-        return withNow ? [() => down(across(hero(w, read), words()), all()), () => down(hero(w, read), words(), all())] : [() => down(all())];
-      };
-      return [
-        { least: large, ways: way((d) => [wet(d, true), cold(d), bar(d), hot(d)]) },
-        { least: large, ways: way((d) => [wet(d), cold(d), bar(d), hot(d)]) },
-        { least: large, ways: way((d) => [wet(d), cold(d), hot(d)]) },
-        { least: large, ways: way((d) => [cold(d), hot(d)]) },
-        ...(scale > 1 ? [{ ways: way((d) => [hot(d)]) }] : []),
-      ];
+    const size = lowest(box, em, rows < 3) * Math.min(scale, 1), larger = scale > 1, known = Math.min(10, w.days.length - from);
+    const [across_, down_] = [(box.clientWidth * 0.9) / size, (box.clientHeight * 0.88) / size];
+    // With only a few days known there's nothing more to tell, so then the letters grow.
+    const way = (big, make) => upTo(cell * (known > 4 ? 0.32 : Math.max(0.42, Math.min(0.7, rows * 0.07))), () => {
+      const inner = make();
+      inner.classList.toggle("roomy", across_ >= 30);
+      inner.style.setProperty("--big", big);
+      return inner;
     });
+    if (wide) {
+      const count = Math.min(known, Math.max(1, Math.floor((across_ - (withNow ? 9 : 0)) / 2.2)));
+      return downTo(count, Math.min(count, larger ? 1 : 2)).flatMap((n) => {
+        const some = () => w.days.slice(from, from + n).map((d, i) => (i + from ? d : { ...d, name: "Today" }));
+        const ways = (options) => (withNow ? (rows < 3 ? [across, down] : [down, across]) : [null]).map((put) => way(3, () => (put ? pair(put(hero(w, read), words(true)), dayStrip(some(), read, options)) : board(dayStrip(some(), read, options)))));
+        return [...(rows >= 4 ? [{ bar: true }] : []), {}, { wet: false }].map((options) => ({ least: em, ways: ways(options) }));
+      });
+    }
+    const big = Math.max(3.2, Math.min(4.5, Math.min(cols, rows) * 0.55));
+    const lines = [["amount", "low", "bar", "high"], ["wet", "low", "bar", "high"], ["wet", "low", "high"], ["low", "high"], ...(larger ? [["high"]] : [])];
+    /** Now with what there's to say about it, the hours if there's a place for them, and every day. */
+    const everything = (points, { told, icons }) => lines.slice(0, 3).flatMap((keys) => {
+      const list = () => dayList(w, w.days.slice(0, known + 1), read, keys);
+      const hours = (n) => (n ? spot(w, n, read, { icons }) : null);
+      const lead = (columns) => make("div", "lead", hero(w, read), words(false), columns ? facts(columns) : null);
+      const halves = [() => pair(board(lead(0), told && facts(2), told && sentence(), hours(points.half)), rule(), list())];
+      const stacked = told ? [1, 2].map((columns) => () => board(lead(columns), sentence(), hours(points.full), points.full ? rule() : null, list())).concat(() => board(lead(0), facts(2), sentence(), hours(points.full), points.full ? rule() : null, list())) : [() => board(lead(0), hours(points.full), points.full ? rule() : null, list())];
+      // Lines under each other need some air, and a wide tile that's too low for that has room for two halves.
+      return [points.full === undefined || (cols / rows >= 1.3 && down_ < 33) ? [] : stacked, points.half === undefined || cols / rows < 1.3 ? [] : halves].filter((ways) => ways.length).map((ways) => ({ least: em, ways: ways.map((make) => way(big, make)) }));
+    });
+    const points = w.hours.length >= 13 && rows >= 6 ? { half: fitting([13, 9, 7], across_ * 0.52, SLOT)[0], full: fitting([13, 9, 7], across_, SLOT)[0] } : {};
+    const all = withNow && down_ >= (known + 1) * 1.3 ? [
+      ...[{ told: true, icons: true }, { told: false, icons: true }, { told: false }].flatMap((options) => everything(points, options)),
+      ...[{ told: true }, { told: false }].flatMap((options) => everything(options.told ? { half: 0 } : { half: 0, full: 0 }, options)),
+    ] : [];
+    const count = Math.min(known, Math.max(1, Math.floor(down_ / 1.3)));
+    const some = (n, keys) => {
+      const list = () => dayList(w, w.days.slice(from, from + n), read, keys);
+      const lead = () => make("div", "lead", hero(w, read), words(true));
+      const ways = withNow ? [() => board(lead(), list()), () => pair(down(hero(w, read, true), words(true)), list()), () => board(down(hero(w, read), words(true)), list())] : [() => board(list())];
+      return { least: em, ways: (cols / rows >= 1.3 && withNow ? [ways[1], ways[0]] : ways).map((make) => way(3, make)) };
+    };
+    // Rather one or two days fewer than none of their chances of rain.
+    const rainy = w.days.slice(from, from + count).some(chanceOf) ? downTo(count, Math.min(count, 5)).flatMap((n) => lines.slice(0, 3).map((keys) => some(n, keys))) : [];
+    return [...all, ...rainy, ...downTo(count, Math.min(count, larger ? 1 : 2)).flatMap((n) => lines.map((keys) => some(n, keys)))];
   };
   settle(box, choicesFor, cell * 0.42, letters, 5);
 }
 
 function compact(box, w, { cols, rows, cell }, name, read, letters) {
-  const about = outlook(w, Date.now(), 7);
+  const about = outlook(w, Date.now(), 10);
   if (!about) return void say(box, { cols, rows, cell }, letters, "cloud", "The forecast is out of date");
   const { old, high, low, chance, next } = about;
   const strong = (t) => make("b", "", read.temp(t));
@@ -690,20 +924,53 @@ function compact(box, w, { cols, rows, cell }, name, read, letters) {
       // What it was like hours ago isn't what it's like now, so say how old it is in place of it.
       ...(old ? [make("div", "", "Last update"), make("div", "", madeAt(w))]
         : [brief < 2 && line("thermometer", `Feels ${read.temp(w.now.feels)}`), brief < 1 && line("wind", wind(w.now, read))]),
-      falls && line(isSnowy(about, w.now.temp) ? "flake" : "drop", falls), more && !old && line("sunrise", sunOf(w))));
-  const lined = (n) => make("div", "next", ...next.slice(0, n).flatMap((d) => [make("span", "name", weekday(d.date)), glyph(d.icon), strong(d.high), make("small", "", read.temp(d.low))]));
+      falls && line(isSnowy(about, w.now.temp) ? "flake" : "drop", falls), more && !old && line(sunIcon(w), sunOf(w))));
+  const lined = (n, wet) => {
+    const box = make("div", "next", ...next.slice(0, n).flatMap((d) => [make("span", "name", weekday(d.date)), glyph(d.icon), strong(d.high), make("small", "", read.temp(d.low)), ...(wet ? [make("span", "wet", chanceOf(d))] : [])]));
+    if (wet) box.style.gridTemplateColumns = "repeat(5, auto)";
+    return box;
+  };
   const stood = (n) => strip(next.slice(0, n).map((d) => ({ name: weekday(d.date), icon: d.icon, lines: [strong(d.high), make("span", "dim", read.temp(d.low))] })));
   const beside = (days, more, ...brief) => () => across(today(more, ...brief), make("div", "rule"), days());
   const under = (n) => () => down(today(), stood(n));
 
   // The same size of text from day to day; only numbers that are really wide make it smaller.
-  const most = cell * 0.28 * Math.max(1, Math.min(cols / 6, rows / 2));
-  const enough = cols / rows < 2 && rows >= 4 ? cell * 0.28 : most * 0.93;
+  const most = cell * 0.28 * Math.max(1, Math.min(cols / 6, rows / 2)), em = close(cell);
   const few = Math.min(3, next.length);
   const shorter = (scale, way) => (scale > 1 ? [[1], [1, true], [2, true]].map(way) : []);
+  /** Today, the hours and the days: in a row, in two rows beside today, or under each other. What tells the most goes first, with the chance of rain if it fits. */
+  const everything = (scale) => {
+    const low = rows < 3, wide = (box.clientWidth * 0.9) / (lowest(box, em, low) * Math.min(scale, 1)), left = Math.min(12, upcoming(w).length);
+    const large = !low && wide - 17 >= next.length * COLUMN ? 1.3 : 1, beside = wide - 12.5 * large - 1;
+    const row = (count, room) => fitting(downTo(count, 3), room, COLUMN)[0] ?? 0;
+    const first = (more) => {
+      const el = today(more);
+      el.style.fontSize = `${large}em`;
+      return el;
+    };
+    return [true, false].flatMap((wet) => {
+      const choices = [];
+      // The hours are extra: not in place of the first days.
+      const add = (hours, days, ...ways) => days >= (hours ? Math.min(5, next.length) : 1) && choices.push({ tells: hours + days, least: em, ways: ways.map((make) => upTo(cell * 0.3, make)) });
+      const hoursOf = (n) => hourStrip(w, n, read), daysOf = (n) => dayStrip(next.slice(0, n), read, { wet });
+      const d = row(next.length, beside), all = row(next.length, wide), week = Math.min(7, next.length), h = row(left, beside), h2 = row(left, wide), h3 = row(left, beside - week * COLUMN - 2);
+      if (low) {
+        if (h3 && d >= week) add(h3, week, () => pair(first(), rule(), hoursOf(h3), rule(), daysOf(week)));
+      } else {
+        if (h) add(h, d, () => pair(first(true), rule(), make("div", "lot", hoursOf(h), rule(), daysOf(d))));
+        if (h) add(h, all, () => board(pair(today(true), rule(), hoursOf(h)), rule(), daysOf(all)));
+        if (h2) add(h2, all, () => board(today(true), rule(), hoursOf(h2), rule(), daysOf(all)));
+        add(0, all, () => board(today(true), rule(), daysOf(all)), () => board(today(), rule(), daysOf(all)));
+      }
+      // What's said about today isn't always as wide as it can be, so one more day is worth a try.
+      if (low || d >= 5) for (const n of [Math.max(3, d + 1), d].filter((n) => n <= next.length)) add(0, n, () => pair(first(!low), rule(), daysOf(n)));
+      return choices.sort((a, b) => b.tells - a.tells);
+    });
+  };
   settle(box, (scale) => [
-    ...downTo(next.length, 4).map((n) => ({ least: enough, ways: [beside(() => stood(n)), under(n)] })),
-    ...(rows >= 3 ? downTo(Math.min(5, next.length), 3).flatMap((n) => [true, false].map((more) => ({ least: most * 0.93, ways: [beside(() => lined(n), more)] }))) : []),
+    ...everything(scale),
+    ...(rows >= 3 ? downTo(Math.min(rows >= 4 ? 7 : 5, next.length), 3).flatMap((n) => [[true, true], [true, false], [false, false]].map(([more, wet]) => ({ least: em, ways: [beside(() => lined(n, wet), more)] }))) : []),
+    ...downTo(next.length, 4).map((n) => ({ least: em, ways: [beside(() => stood(n)), under(n)] })),
     ...downTo(few, scale > 1 ? 1 : Math.max(few, 1)).map((n) => ({ least: cell * 0.21, ways: cols / rows < 1.8 ? [under(n)] : [beside(() => lined(n)), under(n), ...shorter(scale, (brief) => beside(() => lined(n), false, ...brief))] })),
     { ways: [() => today(), ...shorter(scale, (brief) => () => today(false, ...brief))] },
   ].map(({ least, ways }) => ({ least, ways: ways.map((way) => () => {
@@ -719,8 +986,8 @@ function compact(box, w, { cols, rows, cell }, name, read, letters) {
  * The next 24 hours: temperature as a line with its numbers above, what it feels like as a dashed line, and the chance
  * of rain or snow as bars. `f` is the size of the text in pixels. `icons` adds the sky, above the hours.
  */
-function chart(w, width, height, f, read, { feels = false, icons = false } = {}) {
-  const step = [2, 3, 4, 6].find((s) => (width / (24 / s + 1)) >= f * 3.1) ?? 6;
+function chart(w, width, height, f, read, { feels = false, icons = false, each = 3.1 } = {}) {
+  const step = stepIn(width, f, each);
   const at = w.hours.filter((_, i) => i % step === 0);
   const slot = width / at.length;
   const x = (i) => slot * (i + 0.5);
@@ -751,7 +1018,7 @@ function chart(w, width, height, f, read, { feels = false, icons = false } = {})
     }).join("")}
     ${apart ? `<polyline points="${line("feels")}" fill="none" stroke="var(--dim)" stroke-width="${f * 0.13}" stroke-dasharray="${f * 0.4} ${f * 0.35}" stroke-linejoin="round"/>` : ""}
     <polyline points="${line("temp")}" fill="none" stroke="var(--ink)" stroke-width="${f * 0.16}" stroke-linejoin="round" stroke-linecap="round"/>
-    ${at.map((h, i) => text(i, above(i), read.temp(h.temp)) + text(i, hoursY, hourOf(h.time).replace(/\s?([AP])M$/i, (_, a) => a.toLowerCase()), "quiet", f * 0.9)).join("")}
+    ${at.map((h, i) => text(i, above(i), read.temp(h.temp)) + text(i, hoursY, shortHour(h.time), "quiet", f * 0.9)).join("")}
     ${icons ? at.map((h, i) => `<svg class="mini" x="${(x(i) - f * 0.8).toFixed(1)}" y="${(barsBottom + f * 0.2).toFixed(1)}" width="${f * 1.6}" height="${f * 1.6}" viewBox="0 0 24 24">${PATHS[h.icon] ?? PATHS.cloud}</svg>`).join("") : ""}
   </svg>`;
   return box.content.firstChild;
@@ -768,7 +1035,7 @@ function hours(box, w, shape, name, read, letters) {
   const { cols, rows, cell } = shape;
   if (!w.hours.length) return void say(box, shape, letters, "cloud", "No hours in this forecast");
   if (cols < 6 || rows < 3 || rows > cols * 1.2 || w.hours.length < 13) return void hourly(box, w, shape, name, read, letters);
-  const words = cell * (rows >= 5 ? 0.38 : 0.34); // the size of the text above it, in pixels
+  const words = cell * (cols < 8 ? 0.28 : rows >= 5 ? 0.38 : 0.34); // the size of the text above it, in pixels
   let usual = 0; // and in it
   /** Draws it with letters `n` times as large as usual, if that fits. */
   const draw = (n) => {
@@ -776,19 +1043,26 @@ function hours(box, w, shape, name, read, letters) {
     const room = rows / Math.min(n, 1);
     const area = make("div", "chart");
     const top = make("div", "row", hero(w, read), make("span", "place", name), make("span", "", w.now.condition), highLow(w.days[0], read));
+    const count = fitting(downTo(Math.min(10, w.days.length - 1), 4), (box.clientWidth * 0.95) / (close(cell) * n), COLUMN)[0];
+    const next = room >= 8 && count && make("div", "after", rule(), dayStrip(w.days.slice(1, count + 1), read, { bar: room >= 10 }));
+    if (next) next.style.fontSize = `${close(cell) * 1.1 * n}px`;
     const more = [room >= 5 && !letters.next && make("div", "summary", summarize(w, read)), room >= 6 && chartKey()].filter(Boolean);
-    const tile = make("div", "chart-tile", make("div", "head", top, ...more), area);
+    const tile = make("div", "chart-tile", make("div", "head", top, ...more), area, next);
     tile.style.fontSize = `${words * n}px`;
     box.replaceChildren(tile);
     while (top.scrollWidth > top.clientWidth && top.children.length > 2) top.lastChild.remove();
-    // As large as leaves room for seven hours, but no smaller than can be read.
-    const wanted = usual * n || cell * Math.max(0.32, Math.min(rows >= 6 ? 0.42 : rows > 3 ? 0.36 : 0.32, area.clientWidth / cell / 21.8));
-    // A long warning or a lot to say about the coming hours leaves less for the chart.
-    while (more.length && area.clientHeight < wanted * 7.5) more.shift().remove();
-    const f = Math.min(wanted, area.clientHeight / LOWEST);
-    if (usual ? n > 1 && (f < wanted || top.scrollWidth > top.clientWidth || area.clientWidth < f * 15.5) : f < cell * 0.28) return false;
+    // An hour in two wherever those can be read, or else one in three or four, and then as large as leaves room for them.
+    const width = area.clientWidth, points = [13, 9, 7].find((p) => width / (p * SLOT) >= close(cell)) ?? 7;
+    const wanted = usual * n || Math.min(cell * (rows >= 6 ? 0.42 : rows > 3 ? 0.36 : 0.32), Math.max(close(cell), width / (points * SLOT * 1.1)));
+    // A long warning or a lot to say about the coming hours leaves less for the chart. The days go first.
+    const tight = () => area.clientHeight < wanted * (LOWEST + 1.8);
+    if (next && tight()) next.remove();
+    while (more.length && tight()) more.shift().remove();
+    let f = Math.min(wanted, area.clientHeight / LOWEST);
+    if (!usual && tight()) f = Math.min(f, Math.max(close(cell), area.clientHeight / (LOWEST + 1.8))); // a little smaller leaves room for the sky
+    if (usual ? n > 1 && (f < wanted || top.scrollWidth > top.clientWidth || width < f * SLOT * 5) : f < close(cell)) return false;
     usual ||= f;
-    area.append(chart(w, area.clientWidth, area.clientHeight, f, read, { feels: room >= 6 && more.length > 0, icons: area.clientHeight >= f * 9 }));
+    area.append(chart(w, width, area.clientHeight, f, read, { feels: room >= 6 && more.length > 0, icons: area.clientHeight >= f * (LOWEST + 1.79), each: SLOT }));
     return true;
   };
   const low = { cols, rows: 2, cell };
@@ -801,20 +1075,42 @@ function hours(box, w, shape, name, read, letters) {
 }
 
 function hourly(box, w, { cols, rows, cell }, name, read, letters, usual) {
-  const wide = rows < 3;
-  const withNow = wide ? cols >= 10 : rows >= 5;
-  const least = readable(cell);
-  const some = (n) => w.hours.filter((_, i) => i % hoursApart(n, w.hours.length) === 0).slice(0, n)
-    .map((h, i) => ({ name: i ? hourOf(h.time) : "Now", icon: h.icon, lines: [make("b", "", read.temp(h.temp)), make("span", "wet", chanceOf(h) || "\u00a0")] }));
-  const dry = (items) => items.map((x) => ({ ...x, lines: x.lines.slice(0, 1) }));
-  const head = () => withNow && down(make("span", "place", name), hero(w, read));
+  const wide = rows < 3, withNow = wide ? cols >= 10 : rows >= 5, em = close(cell), all = w.hours;
+  const [low, high] = [Math.min(...all.map((h) => h.temp)), Math.max(...all.map((h) => h.temp))];
+  // Where its temperature is between the coldest and the warmest hour: the chart, on its side.
+  const dot = (h) => {
+    const range = make("div", "range dot");
+    range.style.left = `calc((100% - .7em) * ${(h.temp - low) / Math.max(1, high - low)})`;
+    return make("div", "track", range);
+  };
+  const some = (n) => all.filter((_, i) => i % hoursApart(n, all.length) === 0).slice(0, n);
+  const items = (n, { wet, bar }) => some(n).map((h, i) => ({
+    name: i ? (wide ? shortHour : hourOf)(h.time) : "Now", icon: h.icon,
+    lines: wide ? [make("b", "", read.temp(h.temp)), wet && make("span", "wet less", chanceOf(h) || "\u00a0")] : [wet && make("span", "wet less", chanceOf(h) || "\u00a0"), bar && dot(h), make("b", "", read.temp(h.temp))].filter(Boolean),
+  }));
+  const rowsOf = (n, options) => {
+    const box = list(items(n, options));
+    box.classList.add("close");
+    return box;
+  };
+  const lead = () => make("div", "lead", hero(w, read), make("div", "words", make("span", "place", name), make("span", "", w.now.condition), highLow(w.days[0], read)));
+  const sentence = () => make("div", "summary", summarize(w, read));
   return settle(box, (scale) => {
-    const most = Math.min(12, w.hours.length, Math.max(1, Math.floor((wide ? box.clientWidth : box.clientHeight) / (least * Math.min(scale, 1) * (wide ? 2.6 : 1.45)))));
-    return downTo(most, Math.min(most, scale > 1 ? 2 : 3)).flatMap((n) => {
-      const large = n > 5 ? least * 1.1 : least;
-      const items = some(n), wet = items.some((x) => x.lines[1].textContent.trim());
-      return [wet && items, dry(items)].filter(Boolean).map((items) => ({ least: large, ways: [() => (wide ? across(head(), strip(items)) : down(head(), list(items)))] }));
-    });
+    const size = em * Math.min(scale, 1), room = wide ? (box.clientWidth * 0.9) / size / COLUMN - (withNow ? 5 : 0) : (box.clientHeight * 0.88) / size / 1.3;
+    // Every hour of the next day, or else no more than one in two: then it's still about the whole day.
+    const fit = fitting([24, ...downTo(12, scale > 1 ? 2 : 3)].filter((n) => n <= all.length), room, 1, true);
+    const way = (make) => upTo(cell * (withNow && !wide ? 0.3 : 0.42), make);
+    const choice = (...ways) => ({ least: em, ways: ways.map(way) });
+    const put = (n, kind) => {
+      if (wide) return [choice(() => (withNow ? pair(lead(), even(items(n, kind))) : board(even(items(n, kind)))))];
+      if (!withNow) return [choice(() => board(rowsOf(n, kind)))];
+      const told = rows >= 8 && n > 5 && !letters.next && choice(() => board(lead(), sentence(), rowsOf(n, kind)));
+      return [told, choice(() => board(lead(), rowsOf(n, kind)), () => board(down(hero(w, read)), rowsOf(n, kind)))].filter(Boolean);
+    };
+    const counts = fit.length ? fit : [Math.min(3, all.length)], wet = (n) => some(n).some(chanceOf);
+    // Under each other, rather a few hours fewer than none of their chances of rain.
+    const rainy = wide ? [] : counts.filter((n) => n >= Math.min(4, counts[0]) && wet(n)).flatMap((n) => [{ wet: true, bar: true }, { wet: true }].flatMap((kind) => put(n, kind)));
+    return [...rainy, ...counts.flatMap((n) => [wet(n) && { wet: true }, !wide && { bar: true }, {}].filter(Boolean).flatMap((kind) => put(n, kind)))];
   }, cell * 0.42, letters, 5, usual);
 }
 

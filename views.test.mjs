@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { choose, example, hoursApart, outlook, reader, summarize, sunOf, timesAsLarge, whole } from "./views.js";
+import { choose, example, fitting, hoursApart, outlook, reader, stepIn, summarize, sunOf, timesAsLarge, upcoming, whole } from "./views.js";
 
 test("numbers in both kinds of units", () => {
   const [metric, us] = [reader("metric"), reader("us")];
@@ -105,6 +105,31 @@ test("what fits: hours are further apart when there are fewer", () => {
   assert.deepEqual([3, 5, 8, 9, 12, 24].map((n) => hoursApart(n)), [3, 3, 3, 2, 2, 1]);
   assert.equal(hoursApart(3, 4), 1, "with only a few hours known, all of them");
   assert.equal(hoursApart(12, 3), 1);
+});
+
+test("what fits: a number every two hours wherever there's room, and never fewer in a wider chart", () => {
+  const points = (width, f) => 24 / stepIn(width, f) + 1;
+  // Widths and letters as in tiles of 12, 8, 6 and 4 cells of 90 pixels.
+  assert.deepEqual([[1040, 29], [690, 21], [500, 21], [320, 21]].map(([width, f]) => points(width, f)), [13, 13, 9, 5]);
+  const all = Array.from({ length: 100 }, (_, i) => points(200 + i * 10, 21));
+  assert.deepEqual(all, [...all].sort((a, b) => a - b));
+  assert.equal(stepIn(1040, 29, 3.1), 3, "the full page leaves more room between them");
+});
+
+test("what fits: the most there's room for, and fewer only for larger letters", () => {
+  assert.deepEqual(fitting([13, 9, 7], 33, 2.5), [13]);
+  assert.deepEqual(fitting([13, 9, 7], 32, 2.5), [9]);
+  assert.deepEqual(fitting([13, 9, 7], 17, 2.5), [], "then there's another way to show them");
+  assert.deepEqual(fitting([13, 9, 7], 24, 2.5, true), [9, 7]);
+  assert.deepEqual(fitting([10, 9, 8], 27, 2.7), [10], "exactly enough is enough");
+});
+
+test("the next hours are about what's still to come, also in an old forecast", () => {
+  const w = { ...example(), at: 1_000 * HOUR }; // made at 10:00
+  assert.equal(upcoming(w, w.at)[0].time, "2027-05-14T11:00");
+  assert.equal(upcoming(w, w.at).length, 24);
+  assert.equal(upcoming(w, w.at + 5 * HOUR)[0].time, "2027-05-14T16:00");
+  assert.deepEqual(upcoming(w, w.at + 30 * HOUR), []);
 });
 
 test("text size: smaller is as small as asked, larger is as near to it as something fits", () => {

@@ -21,14 +21,17 @@ and choose a place.
 
 | View | Smallest | Largest | What it shows |
 |---|---|---|---|
-| Now | 2x2 | 12x8 | The temperature, and with more room the conditions, high and low, what it feels like, rain or snow, wind, the sun, air, UV and a sentence about the coming hours |
-| Days | 3x2 | 12x12 | Three to ten days: next to each other in a low, wide tile, otherwise below each other. Now goes with them when there's room |
-| Hours | 3x2 | 12x8 | A chart of the next 24 hours, or in a small or narrow tile the coming hours by themselves |
-| Compact | 4x2 | 12x4 | The most in a low, wide tile: high and low, what it feels like, wind and gusts, the chance of rain or snow, and up to seven days |
+| Now | 2x2 | 12x12 | The temperature, and with more room the conditions, high and low, what it feels like, rain or snow, wind, the sun, air, UV and a sentence about the coming hours. Then the next hours, from about 4x4, and up to ten days, from about 12x6 |
+| Days | 3x2 | 12x12 | Up to ten days after today: next to each other in a low, wide tile, otherwise below each other. Now goes with them when there's room, and from about 12x6 or 6x8 the next 24 hours and a line for today too |
+| Hours | 3x2 | 12x12 | A chart of the next 24 hours, with a number every two hours where they fit. In a small or narrow tile the hours are below each other, and from about 12x8 the days come under the chart |
+| Compact | 4x2 | 12x4 | The most in a low, wide tile: high and low, what it feels like, wind and gusts, the chance of rain or snow, the next hours, and up to ten days |
 | Page | Full page | | Everything, opened by tapping any of the others |
 
-Drag a tile's corner to any size from the smallest to the largest. Letters get larger first, and then there's more to see. On
-a frame from before that, you choose from a list of sizes. A tile's Text size makes them smaller, with more to see, or larger, with less.
+Drag a tile's corner to any size from the smallest to the largest. A larger one tells more. Only when there's nothing more to tell do the
+letters grow. On a frame from before that, you choose from a list of sizes. A tile's Text size makes them smaller, with more to see, or
+larger, with less.
+
+For the most in one tile, choose Days at 12x12: now, the next 24 hours and the days ahead.
 
 An official warning is always there: written out in its own colour along the bottom of the tile. Only where the words would
 take more than half of the tile, as in the smallest one on a phone, is it just a sign. Tap it to read it all.
